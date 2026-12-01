@@ -1,0 +1,147 @@
+services:
+  - type: web
+    name: binance-groq-trader
+    runtime: python
+    region: frankfurt
+    plan: free
+    buildCommand: pip install --upgrade pip && pip install --prefer-binary -r requirements.txt
+    startCommand: python3 -u boot.py
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: BINANCE_API_KEY
+        sync: false
+      - key: BINANCE_SECRET
+        sync: false
+      - key: PAPER_TRADING
+        value: "true"
+      - key: INITIAL_BALANCE
+        value: "100.0"
+      - key: SIZING_MODE
+        value: "equal_margin"
+      - key: FULL_HOLD_MODE
+        value: "true"
+      - key: SCAN_TIMEFRAME_V2
+        value: "5m"
+      - key: FIXED_MARGIN_PCT_V3
+        value: "0.042"
+      - key: MAX_RISK_PER_TRADE_PCT_V3
+        value: "0.042"
+      - key: MAX_ENTRY_5M_SPIKE_PCT
+        value: "3.50"
+      - key: SL_ATR_MULT_V2
+        value: "1.75"
+      - key: STOP_LOSS_MIN_PCT
+        value: "0.0110"
+      - key: STOP_LOSS_MAX_PCT_V2
+        value: "0.0380"
+      - key: LEVERAGE
+        value: "50"
+      - key: RISK_PER_TRADE_PCT
+        value: "0.038"
+      - key: TRADE_AMOUNT_USDT
+        value: "10.0"
+      - key: MAX_POSITIONS
+        value: "15"
+      - key: MAX_POSITIONS_15
+        value: "15"
+      - key: MAX_SAME_SIDE_POSITIONS_15
+        value: "15"
+      - key: ML_MIN_FILTER_PROB_V3
+        value: "0.450"
+      - key: ML_PULLBACK_MIN_PROB
+        value: "0.484"
+      - key: ML_TOP_ROCKET_PROB_V3
+        value: "9.900"
+      - key: ML_MEDIUM_BE_TRIGGER_R_V3
+        value: "99.0"
+      - key: ENABLE_SQUEEZE_ENTRY_V3
+        value: "false"
+      - key: ENABLE_TREND_PULLBACK_V3
+        value: "false"
+      - key: FIRST_BAR_EXIT_MINUTES_V3
+        value: "0"
+      - key: DAILY_LOSS_LIMIT_V3
+        value: "0"
+      - key: MAX_DAILY_LOSS_USD_V3
+        value: "0.0"
+      - key: MIN_ADX_ROCKET_V3
+        value: "18.0"
+      - key: PULLBACK_MAX_SLOTS
+        value: "8"
+      - key: TTL_HOURS
+        value: "24"
+      - key: MIN_24H_VOLUME_USDT
+        value: "1500000"
+      - key: SCAN_TICKERS_LIMIT
+        value: "240"
+      # ── EXHAUST GUARD: блок climax-свечей RVOL > 6.5x (OOS +$23, нет проигрыша) ──
+      - key: MAX_RVOL_EXHAUST_V3
+        value: "6.5"
+      # ── SMART MONEY 1H ENGINE v6: Don48 + EMA20/50/200 + TP4.0R (риск 2.0%, дин. Топ-100: $100 -> $363, DD 34.5%, OOS +32.1%) ──
+      - key: SM_ENGINE_ENABLED
+        value: "true"
+      - key: SM_ENGINE_ONLY
+        value: "true"
+      - key: SM_TIMEFRAME_V6
+        value: "1h"
+      - key: SM_TRADE_24H_V6
+        value: "true"
+      - key: SM_LEVERAGE_V6
+        value: "50"
+      - key: SM_RISK_PCT_V6
+        value: "0.020"
+      - key: SM_MAX_NOTIONAL_PCT_V6
+        value: "2.00"
+      - key: SM_NOTIONAL_USDT_V6
+        value: "0"
+      - key: SM_MAX_SLOTS_V6
+        value: "10"
+      - key: SM_MAX_SAME_SIDE_V6
+        value: "6"
+      - key: SM_MAX_PER_BAR_V6
+        value: "2"
+      - key: SM_COOLDOWN_BARS_V6
+        value: "4"
+      - key: SM_MAX_DD_STOP_V6
+        value: "0.0"
+      - key: SM_DON_N_V6
+        value: "48"
+      - key: SM_DON_MIN_RVOL_V6
+        value: "1.5"
+      - key: SM_DON_MIN_CLV_V6
+        value: "0.55"
+      - key: SM_MIN_QV24_V6
+        value: "2000000"
+      - key: SM_ALLOW_TRADFI_V6
+        value: "false"
+      - key: SM_UNIVERSE_V6
+        value: "200"
+      - key: SM_TOP_N_V6
+        value: "100"
+      - key: SM_MAX_DRIFT_V6
+        value: "0.025"
+      - key: SM_SL_ATR_V6
+        value: "2.5"
+      - key: SM_SL_MIN_V6
+        value: "0.025"
+      - key: SM_SL_MAX_V6
+        value: "0.10"
+      - key: SM_TP1_R_V6
+        value: "4.0"
+      - key: SM_BE_TRIGGER_R_V6
+        value: "99.0"
+      - key: SM_SAFE_LOCK_R_V6
+        value: "0.0"
+      - key: SM_TTL_HOURS_V6
+        value: "0"
+      - key: GEMINI_GATE_ENABLED_V6
+        value: "false"
+      - key: GEMINI_EXIT_ENABLED_V6
+        value: "false"
