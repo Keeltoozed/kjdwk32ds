@@ -3847,15 +3847,22 @@ def load_dashboard_portfolio():
         print(f"⚠️ Дашборд: не удалось прочитать локальный портфель: {e}")
     try:
         from tracker import PaperTracker
-        return PaperTracker.merge_states(cloud, local)
+        merged = PaperTracker.merge_states(cloud, local)
     except Exception:
-        return cloud or local
+        merged = cloud or local
+    if not isinstance(merged, dict):
+        return {}
+    return {k: v for k, v in merged.items() if isinstance(v, dict) and "status" in v}
 
 # Отрисовка интерфейса
 st.title("🚀 PhantBot - Alpha Agent Dashboard")
 st.markdown("Панель управления алгоритмическим ботом.")
 
-tab1, tab2 = st.tabs(["📊 Портфель и История", "📡 Радар Рынка (Alpha Scanner)"])
+tab1, tab2, tab3 = st.tabs([
+    "📊 Портфель и История",
+    "📡 Радар Рынка (Alpha Scanner)",
+    "📥 Таблицы и Экспорт",
+])
 
 _frag_dec = getattr(st, "fragment", getattr(st, "experimental_fragment", None))
 st.session_state.setdefault("auto_refresh_enabled", False)
@@ -3896,6 +3903,9 @@ def _render_tab1_content():
             
         if data:
             df = pd.DataFrame.from_dict(data, orient='index')
+            if 'status' not in df.columns:
+                st.info("Бот работает! Ожидаем первую сделку...")
+                return
             open_df = df[df['status'] == 'open'].copy()
             closed_df = df[df['status'] == 'closed'].copy()
             
@@ -4256,6 +4266,199 @@ with tab2:
             st.info("Бот пока не проанализировал ни одной монеты.")
     except Exception as e:
         st.info("Ожидание данных от сканера...")
+
+with tab3:
+    st.subheader("📥 Экспорт всех таблиц, отказов и сделок")
+    st.caption("Все CSV сохраняются в UTF-8 (с BOM) — корректно открываются в Excel и Google Sheets.")
+
+    import io as _io_exp
+    import sqlite3 as _sq_exp
+    import zipfile as _zf_exp
+    from datetime import datetime as _dt_exp
+
+    def _read_sqlite_table(_db_path: str, _table: str) -> pd.DataFrame:
+        try:
+            if not _db_path or not os.path.exists(_db_path) or os.path.getsize(_db_path) == 0:
+                return pd.DataFrame()
+            with _sq_exp.connect(_db_path) as _conn:
+                _exists = _conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name=?", (_table,)
+                ).fetchone()
+                if not _exists:
+                    return pd.DataFrame()
+                return pd.read_sql_query(f'SELECT * FROM "{_table}"', _conn)
+        except Exception:
+            return pd.DataFrame()
+
+    def _to_csv_bytes(_df: pd.DataFrame) -> bytes:
+        try:
+            return _df.to_csv(index=False).encode("utf-8-sig")
+        except Exception:
+            return b""
+
+    def _build_export_zip(_tables_map: dict, _raw_files: list) -> bytes:
+        _buf = _io_exp.BytesIO()
+        with _zf_exp.ZipFile(_buf, mode="w", compression=_zf_exp.ZIP_DEFLATED) as _z:
+            for _t_name, _t_df in _tables_map.items():
+                if isinstance(_t_df, pd.DataFrame) and not _t_df.empty:
+                    _z.writestr(f"csv/{_t_name}.csv", _to_csv_bytes(_t_df))
+            for _rf in _raw_files:
+                try:
+                    if _rf and os.path.exists(_rf) and os.path.isfile(_rf):
+                        _z.write(_rf, arcname=f"raw/{os.path.basename(_rf)}")
+                except Exception:
+                    pass
+        _buf.seek(0)
+        return _buf.getvalue()
+
+    try:
+        _exp_pf = load_dashboard_portfolio() or {}
+    except Exception:
+        _exp_pf = {}
+    try:
+        _exp_pf_all = pd.DataFrame.from_dict(_exp_pf, orient="index").reset_index(drop=True) if _exp_pf else pd.DataFrame()
+    except Exception:
+        _exp_pf_all = pd.DataFrame()
+    if not _exp_pf_all.empty and "status" in _exp_pf_all.columns:
+        _exp_open = _exp_pf_all[_exp_pf_all["status"] == "open"].copy()
+        _exp_closed = _exp_pf_all[_exp_pf_all["status"] == "closed"].copy()
+    else:
+        _exp_open = pd.DataFrame()
+        _exp_closed = pd.DataFrame()
+
+    _exp_rejected = _read_sqlite_table("shadow_trades.db", "rejected_tokens")
+    _exp_all_scanned = _read_sqlite_table("shadow_trades.db", "all_scanned_tokens")
+    _exp_pump = _read_sqlite_table("trade_journal.db", "trades_pump")
+    _exp_ray = _read_sqlite_table("trade_journal.db", "trades_raydium")
+
+    try:
+        if os.path.exists("scanned_tokens.json"):
+            with open("scanned_tokens.json", "r", encoding="utf-8") as _f_rad:
+                _rad_raw = json.load(_f_rad)
+            _exp_radar = pd.DataFrame(_rad_raw) if isinstance(_rad_raw, list) else pd.DataFrame()
+        else:
+            _exp_radar = pd.DataFrame()
+    except Exception:
+        _exp_radar = pd.DataFrame()
+
+    _tables_map = {
+        "closed_trades": _exp_closed,
+        "open_positions": _exp_open,
+        "portfolio_all": _exp_pf_all,
+        "rejected_tokens": _exp_rejected,
+        "all_scanned_tokens": _exp_all_scanned,
+        "trades_pump": _exp_pump,
+        "trades_raydium": _exp_ray,
+        "scanned_tokens": _exp_radar,
+    }
+    _raw_files_list = [
+        "shadow_trades.db",
+        "trade_journal.db",
+        getattr(config, "PAPER_PORTFOLIO_FILE", "portfolio.json"),
+        "trades_log.jsonl",
+        "smart_wallets_db.json",
+        "smart_wallets.txt",
+        "bad_creators.json",
+        "banned_whales.json",
+        "scanned_tokens.json",
+    ]
+
+    _ts_zip = _dt_exp.utcnow().strftime("%Y%m%d_%H%M")
+    try:
+        _zip_bytes = _build_export_zip(_tables_map, _raw_files_list)
+        st.download_button(
+            label="📦 Скачать ВСЁ одним архивом (ZIP: CSV + DB + JSON)",
+            data=_zip_bytes,
+            file_name=f"phantbot_export_{_ts_zip}.zip",
+            mime="application/zip",
+            type="primary",
+            key="dl_all_zip",
+        )
+    except Exception as _ze:
+        st.warning(f"Не удалось собрать ZIP-архив: {_ze}")
+
+    st.markdown("#### 📄 Скачать таблицы по отдельности (CSV)")
+    _csv_items = [
+        ("✅ Закрытые сделки", "closed_trades", _exp_closed),
+        ("🟢 Открытые позиции", "open_positions", _exp_open),
+        ("📊 Весь портфель", "portfolio_all", _exp_pf_all),
+        ("🚫 Отказы (Rejected)", "rejected_tokens", _exp_rejected),
+        ("🛰️ Все сканы (All Scanned)", "all_scanned_tokens", _exp_all_scanned),
+        ("🧪 Журнал Pump", "trades_pump", _exp_pump),
+        ("🧪 Журнал Raydium", "trades_raydium", _exp_ray),
+        ("📡 Радар (Alpha Scanner)", "scanned_tokens", _exp_radar),
+    ]
+    for _row_start in range(0, len(_csv_items), 3):
+        _cols = st.columns(3)
+        for _idx_c, (_lbl, _fname, _df_item) in enumerate(_csv_items[_row_start:_row_start + 3]):
+            with _cols[_idx_c]:
+                _cnt = len(_df_item)
+                if _cnt > 0:
+                    st.download_button(
+                        label=f"{_lbl} ({_cnt})",
+                        data=_to_csv_bytes(_df_item),
+                        file_name=f"{_fname}_{_ts_zip}.csv",
+                        mime="text/csv",
+                        key=f"dl_csv_{_fname}",
+                    )
+                else:
+                    st.caption(f"{_lbl}: пока пусто (0)")
+
+    with st.expander("🗄️ Скачать сырые файлы (DB / JSON / TXT / логи)"):
+        _any_raw = False
+        _raw_cols = st.columns(3)
+        _r_i = 0
+        for _rf_path in _raw_files_list:
+            try:
+                if _rf_path and os.path.exists(_rf_path) and os.path.isfile(_rf_path):
+                    _any_raw = True
+                    _sz_kb = os.path.getsize(_rf_path) / 1024.0
+                    with open(_rf_path, "rb") as _rf_bin:
+                        _rf_data = _rf_bin.read()
+                    with _raw_cols[_r_i % 3]:
+                        st.download_button(
+                            label=f"⬇️ {os.path.basename(_rf_path)} ({_sz_kb:.1f} KB)",
+                            data=_rf_data,
+                            file_name=os.path.basename(_rf_path),
+                            mime="application/octet-stream",
+                            key=f"dl_raw_{os.path.basename(_rf_path)}",
+                        )
+                    _r_i += 1
+            except Exception:
+                pass
+        if not _any_raw:
+            st.info("Сырых файлов пока нет.")
+
+    st.markdown("#### 🔍 Предпросмотр таблиц (последние 200 строк)")
+    _preview_options = {
+        "🚫 Отказы (rejected_tokens)": _exp_rejected,
+        "🛰️ Все сканы (all_scanned_tokens)": _exp_all_scanned,
+        "✅ Закрытые сделки (closed_trades)": _exp_closed,
+        "🟢 Открытые позиции (open_positions)": _exp_open,
+        "🧪 Журнал Pump (trades_pump)": _exp_pump,
+        "🧪 Журнал Raydium (trades_raydium)": _exp_ray,
+        "📡 Радар (scanned_tokens)": _exp_radar,
+    }
+    _sel_name = st.selectbox("Выбери таблицу для просмотра:", list(_preview_options.keys()), key="exp_preview_sel")
+    _sel_df = _preview_options.get(_sel_name, pd.DataFrame())
+
+    if _sel_name.startswith("🚫") and not _exp_rejected.empty:
+        _m1, _m2, _m3 = st.columns(3)
+        _m1.metric("Всего отказов", len(_exp_rejected))
+        if "hypothetical_pnl" in _exp_rejected.columns:
+            _missed_50 = int((pd.to_numeric(_exp_rejected["hypothetical_pnl"], errors="coerce").fillna(0) >= 50).sum())
+            _m2.metric("Упущенные ракеты (≥+50%)", _missed_50)
+        if "is_missed_rocket" in _exp_rejected.columns:
+            _m3.metric("Помечено missed rocket", int(pd.to_numeric(_exp_rejected["is_missed_rocket"], errors="coerce").fillna(0).sum()))
+        if "reason" in _exp_rejected.columns:
+            _top_reasons = _exp_rejected["reason"].astype(str).value_counts().head(5).reset_index()
+            _top_reasons.columns = ["Причина отказа", "Кол-во"]
+            st.dataframe(_top_reasons, use_container_width=True, hide_index=True)
+
+    if not _sel_df.empty:
+        st.dataframe(_sel_df.tail(200), use_container_width=True)
+    else:
+        st.info("В выбранной таблице пока нет записей.")
 
 # Ручное и опциональное автообновление интерфейса (по умолчанию автообновление ВЫКЛЮЧЕНО)
 _ref_col1, _ref_col2 = st.columns([1, 2])

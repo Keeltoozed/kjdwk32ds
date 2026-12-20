@@ -275,8 +275,8 @@ class PaperTracker:
         открытых позиций. Правила: ключ из любого источника сохраняется;
         open+closed → closed побеждает (терминальное событие); open+open →
         свежее по price_updated_at; closed+closed → позднее по exit_time."""
-        cloud = cloud if isinstance(cloud, dict) else {}
-        local = local if isinstance(local, dict) else {}
+        cloud = {k: v for k, v in cloud.items() if isinstance(v, dict) and "status" in v} if isinstance(cloud, dict) else {}
+        local = {k: v for k, v in local.items() if isinstance(v, dict) and "status" in v} if isinstance(local, dict) else {}
         if not cloud:
             return dict(local)
         if not local:

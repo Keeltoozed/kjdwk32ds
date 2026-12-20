@@ -1049,11 +1049,11 @@ RAY_XGB_ENABLED = False
 # === SWEET-SPOT GATE (доказано на бэктесте с реальными таймстемпами: PF 1.58 OOF / 1.38 Chrono OOS) ===
 SWEETSPOT_GATE_ENABLED = True
 SWEETSPOT_MIN_LIQ_USD = 5000.0
-SWEETSPOT_MAX_LIQ_USD = 22000.0
+SWEETSPOT_MAX_LIQ_USD = 25000.0
 SWEETSPOT_MIN_VOL5_USD = 8000.0
 SWEETSPOT_MIN_BUYS5 = 80
 SWEETSPOT_MIN_VOL_TO_LIQ = 0.50
-SWEETSPOT_MAX_AGE_MIN = 4.0
+SWEETSPOT_MAX_AGE_MIN = 5.0
 
 MEMECOIN_V4_ML_ENABLED = True        # 3-модельный ансамбль V4 (Rocket-50% / Moonshot-2x+ / Anti-Rug, 0 синтетики)
 MEMECOIN_V4_MAX_RUG_PROB = 0.25      # Анти-раг потолок поверх Sweet-Spot (не блокирует NЕIL +579% с p_rug=0.231)
@@ -1471,9 +1471,9 @@ EARLY_MOMENTUM_MAX_LOSS_PCT = -12.0      # Срез при подтверждё�
 # ============================================================================
 # Все сделки этой стратегии явно подписываются в source как «🎯 RUG-HUNTER:UNLOCKED-LP»,
 # «🎯 RUG-HUNTER:SEEDED-LP» или «🎯 RUG-HUNTER:CABAL-SURF» — чтобы отдельно оценивать PnL и Winrate!
-RUG_HUNTER_ENABLED = True                 # Включить стратегию охоты на ранние фазы незалоченных пулов и кабалов
-RUG_HUNTER_UNLOCKED_LP_ENABLED = True     # Режим A: ранний вход в незалоченные пулы (без honeypot/freeze/instant-rugger)
-RUG_HUNTER_SEEDED_LP_ENABLED = True       # Режим A2: включён с Pro-защитой FCR и ордер-флоу
+RUG_HUNTER_ENABLED = False                # Выключено: обходило Sweet-Spot и хватало вялые SEEDED-LP токены на +$0.04 (кейс CCC)
+RUG_HUNTER_UNLOCKED_LP_ENABLED = False    # Режим A выключен
+RUG_HUNTER_SEEDED_LP_ENABLED = False      # Режим A2 выключен
 RUG_HUNTER_SEEDED_SIZE_MULT = 0.90        # Полноценный риск-сайз 90%, чтобы комиссии не съедали прибыль в копейки
 RUG_HUNTER_CABAL_SURF_ENABLED = False     # Режим B отключён: кабал-пулы (кейс SNP6900 -101%) несут риск синхронного слива инсайдеров
 RUG_HUNTER_MAX_SLOTS = 2                  # Макс. 2 одновременных слота под Rug-Hunter (2 слота всегда свободны под чистые ракеты)

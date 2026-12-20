@@ -609,6 +609,11 @@ class ShadowTracker:
                         with sqlite3.connect(self.db_path) as conn:
                             conn.row_factory = sqlite3.Row
                             c = conn.cursor()
+                            # Авто-списание устаревших записей старше 36ч, чтобы архив не забивал лимиты DexScreener
+                            _cutoff_iso = (datetime.utcnow() - timedelta(hours=36)).isoformat()
+                            c.execute("UPDATE all_scanned_tokens SET check_24h_done = 1 WHERE check_24h_done = 0 AND scanned_at < ?", (_cutoff_iso,))
+                            c.execute("UPDATE rejected_tokens SET check_24h_done = 1 WHERE check_24h_done = 0 AND rejected_at < ?", (_cutoff_iso,))
+                            conn.commit()
                             c.execute("SELECT * FROM all_scanned_tokens WHERE check_24h_done = 0 ORDER BY scanned_at DESC LIMIT ?", (_wl,))
                             r1 = [dict(r) for r in c.fetchall()]
                             c.execute("SELECT * FROM rejected_tokens WHERE check_24h_done = 0 ORDER BY rejected_at DESC LIMIT 100")
