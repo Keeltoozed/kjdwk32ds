@@ -226,8 +226,10 @@ class ShadowTracker:
         
         # Дедупликация: не спамим Supabase частыми запросами на одну монету.
         # Если монета уже записана <90с назад и решение/цена не изменились — скип.
+        # Исключение: Stage-2 телеметрия с реальными ончейн-данными (onchain_audited=1) перезаписывает Stage-1 заглушки.
+        _is_onchain_audited = isinstance(features, dict) and bool(features.get("onchain_audited"))
         prev = self._all_scanned_cooldown.get(mint)
-        if prev and not str(reason or "").startswith("BUY_ORDER"):
+        if prev and not str(reason or "").startswith("BUY_ORDER") and not _is_onchain_audited:
             prev_ts, prev_dec, prev_px = prev
             px_val = float(price or 0.0)
             if (now_ts - prev_ts) < 90 and prev_dec == decision:

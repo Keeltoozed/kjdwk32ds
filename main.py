@@ -822,7 +822,7 @@ async def position_manager_loop(analyzer, tracker):
                         continue
 
                 # === ВЫХОД ДЛЯ МИКРО-ПЫЛИ (< $0.50) ===
-                if _is_small_pos and pnl_pct >= _tp1_sol_thr and not getattr(position, "tp1_done", False):
+                if getattr(config, "PARTIAL_TP_ENABLED", False) and _is_small_pos and pnl_pct >= _tp1_sol_thr and not getattr(position, "tp1_done", False):
                     tracker.close_position(mint, current_price, f"Dust Pos Exit +{pnl_pct*100:.1f}% (TP1 {_tp1_sol_thr*100:.0f}%)")
                     position.tp1_done = True
                     continue
@@ -1728,13 +1728,14 @@ async def scanner_loop(analyzer, tracker):
                                 except Exception:
                                     pass
                             elif _is_young_unl:
-                                # Молодой незалоченный пул (age <= 3.5m) только стартует: быстрая перепроверка через 5с
-                                processed_mints[mint] = time.time() - _cd + 5
-                                if mint in _graduated_set:
-                                    try:
+                                # Молодой незалоченный пул только стартует: ставим в активный Waiting Room и перепроверяем через 6с!
+                                processed_mints[mint] = time.time() - _cd + 6
+                                try:
+                                    birth_tracker.add_to_waiting_room(mint)
+                                    if mint in _graduated_set:
                                         birth_tracker.add_graduated(mint)
-                                    except Exception:
-                                        pass
+                                except Exception:
+                                    pass
                             elif "pump-curve-too-early" in _sig_l:
                                 processed_mints[mint] = time.time() + 45        # Пустой ранний кёрв ($2,037): не долбим каждые 10с
                             elif "ungraduated" in _sig_l or "bonding curve" in _sig_l or "curve" in _sig_l:
@@ -1773,7 +1774,12 @@ async def scanner_loop(analyzer, tracker):
                                         except Exception:
                                             pass
                             elif any(k in _sig_l for k in ("low-vol5", "m5-too-slow", "no-rocket-ignition")):
-                                processed_mints[mint] = time.time() - _cd + 25
+                                processed_mints[mint] = time.time() - _cd + 12
+                                if _age_m <= 10.0:
+                                    try:
+                                        birth_tracker.add_to_waiting_room(mint)
+                                    except Exception:
+                                        pass
                             else:
                                 processed_mints[mint] = time.time() + 90
                         else:

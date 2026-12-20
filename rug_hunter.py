@@ -289,19 +289,26 @@ def qualify_unlocked_lp_hunter(
     # Специфический барьер для SEEDED-LP: отсекаем фейковые/малооборотные пулы-приманки (кейсы NEX Ai, PUMPE, Democat):
     _is_high_vel_seeded = False
     if is_seeded_ratio:
-        # Жёсткий потолок ликвидности для незалоченного SEEDED-LP ($17.0k; при $16k+ обязателен живой объём >=$12k):
-        # сохраняет b (+73.6%, $16.8k/$222k), Twitch ($16.3k/$28.7k), FIONA, HOLDERS, DUVAL, CHIBI и режет MOLE ($17.2k) + $18.5k+ ловушки!
-        _max_seeded_liq = float(getattr(config, "RUG_HUNTER_MAX_SEEDED_LIQ_USD", 17000.0))
+        # Защита от 1-минутной фабрики wash-рагов (ASCEND 353b/133s -$2.52, PELAGO 346b/135s avg=$12.4 -$0.29, ð, PLUME, DEADFRESH, MOLE, CASHCOW, Democat)
+        # с полным допуском настоящих ракет (SLINGOOR +423%, SPACEXLIFE +200%, JENSEN +148%, 🐮勇敢牛牛 +116%, FUNTE +103%, STRUGGLE +102%, WIENER +89%, FIONA, b)!
+        _max_seeded_liq = float(getattr(config, "RUG_HUNTER_MAX_SEEDED_LIQ_USD", 37500.0))
         if liq_usd > _max_seeded_liq:
             return False, f"rh-seeded-highliq-trap liq=${liq_usd:,.0f} > ${_max_seeded_liq:,.0f} (жёсткий потолок ликвидности для незалоченного SEEDED-LP)"
-        if liq_usd >= 16000.0 and vol5_usd < 12000.0:
-            return False, f"rh-seeded-16k-lowvol liq=${liq_usd:,.0f}, vol5=${vol5_usd:,.0f} < $12,000 (приманка без взрывного оборота)"
-        if liq_usd >= 14500.0 and vol5_usd < 6000.0:
-            return False, f"rh-seeded-midliq-lowvol liq=${liq_usd:,.0f}, vol5=${vol5_usd:,.0f} < $6,000 (приманка со слабым оборотом)"
         if m1 < -0.5:
             return False, f"rh-seeded-red-m1 {m1:+.1f}% < -0.5% (защита от покупки падающей свечи, кейс HACKINU)"
         if liq_usd > 0 and (vol5_usd / liq_usd) >= 1.10 and m5 < 15.0:
             return False, f"rh-seeded-wash-churn vol5/liq={vol5_usd/liq_usd:.2f}x при m5={m5:+.1f}% < +15% (накрутка объёма без роста цены, кейс DEADFRESH)"
+
+        _info_s = (pair_data or {}).get("info") or {} if isinstance(pair_data, dict) else {}
+        _has_soc_s = bool((_info_s.get("socials") or []) or (_info_s.get("websites") or []))
+        if liq_usd > 17000.0:
+            _min_hi_liq_vol = 3300.0 if _has_soc_s else 4200.0
+            if vol5_usd < _min_hi_liq_vol:
+                return False, f"rh-seeded-low-vol5 ${vol5_usd:,.0f} < ${_min_hi_liq_vol:,.0f} (liq=${liq_usd:,.0f})"
+        elif liq_usd >= 16000.0 and vol5_usd < 12000.0 and not (buys5 >= max(80, int(sells5 * 4.5)) and sells5 <= 50):
+            return False, f"rh-seeded-16k-lowvol liq=${liq_usd:,.0f}, vol5=${vol5_usd:,.0f} < $12,000 (приманка без взрывного оборота)"
+        elif liq_usd >= 14500.0 and vol5_usd < 6000.0 and not (buys5 >= max(80, int(sells5 * 4.5)) and sells5 <= 50):
+            return False, f"rh-seeded-midliq-lowvol liq=${liq_usd:,.0f}, vol5=${vol5_usd:,.0f} < $6,000 (приманка со слабым оборотом)"
 
         _seeded_max_entry_age = float(getattr(config, "RUG_HUNTER_SEEDED_MAX_ENTRY_AGE_MIN", 4.2))
         _is_seeded_hyper_breakout = bool(
@@ -312,60 +319,45 @@ def qualify_unlocked_lp_hunter(
         _eff_max_entry_age = 5.5 if _is_seeded_hyper_breakout else _seeded_max_entry_age
         if age_min > _eff_max_entry_age:
             return False, f"rh-seeded-too-late {age_min:.1f}m > {_eff_max_entry_age:.1f}m"
-        _min_seeded_vol_base = float(getattr(config, "RUG_HUNTER_SEEDED_MIN_VOL5", 4000.0))
-        _min_seeded_turn = float(getattr(config, "RUG_HUNTER_SEEDED_MIN_TURNOVER", 0.15))
-        _min_seeded_buys_cfg = int(getattr(config, "RUG_HUNTER_SEEDED_MIN_BUYS", 35))
-        _min_seeded_m5 = float(getattr(config, "RUG_HUNTER_SEEDED_MIN_M5_PCT", 12.0))
 
-        # Ультра-ранний старт (<0.85м, кейс PI $14.1k, vol5=$4.65k, age=0.56м, m5=+6.26% -> +119% ATH):
+        _avg_tx_s = vol5_usd / max(1, buys5 + sells5)
+        _bs_s = buys5 / max(1, sells5) if sells5 > 0 else float(buys5)
+
+        # Профиль 1: Чистый односторонний приток покупателей без двустороннего wash-бота (SLINGOOR +423% 101b/19s, SPACEXLIFE +200% 281b/35s, STRUGGLE +102%, WIENER +89%, 4chan, g8r):
+        _req_ow_vol = 2200.0 if _bs_s >= 5.0 else 4000.0
+        _req_ow_m5 = 3.4 if (_has_soc_s or _bs_s >= 5.0) else 12.0
+        _is_one_way_surge = bool(
+            buys5 >= max(60, int(sells5 * 4.0))
+            and sells5 <= 100
+            and vol5_usd >= _req_ow_vol
+            and m5 >= _req_ow_m5
+        )
+        # Профиль 2: Подтверждённый реальный чек покупателей >= $40 (отсекает $12-$26 микро-ботов ASCEND/PELAGO/ð/PLUME, пропускает FUNTE +103%, 🐮勇敢牛牛 +116%, FIONA +2545%, b +73.6%, CHIBI +207%):
+        _req_wd_vol = 5000.0 if sells5 <= 40 else 9000.0
+        _req_wd_bs = 0.95 if (vol5_usd >= 15000.0 and m5 >= 20.0 and buys5 >= 50) else 1.25
+        _is_whale_real_demand = bool(
+            _avg_tx_s >= 40.0
+            and vol5_usd >= _req_wd_vol
+            and buys5 >= 35
+            and m5 >= 12.0
+            and (sells5 == 0 or buys5 >= int(sells5 * _req_wd_bs))
+        )
+        # Профиль 3: Ультра-ранний старт (<0.85м, кейс PI $14.1k, vol5=$4.65k, age=0.56м, 31b/15s, m5=+6.26% -> +119% ATH):
         _is_ultra_early_seed = bool(
             age_min < 0.85
-            and vol5_usd >= _min_seeded_vol_base
+            and vol5_usd >= 4000.0
             and buys5 >= 25
-            and (sells5 == 0 or buys5 >= int(sells5 * 1.5))
+            and sells5 <= 25
+            and (sells5 == 0 or buys5 >= int(sells5 * 1.8))
             and m5 >= 6.0
         )
-        # Для пулов >=0.85м НЕ занижаем порог объёма $4,000 и импульса m5 +12% (отсекает DEADFRESH, TIKTOK, Partying, RANSEM, trillions, CATE!):
-        _is_retail_surge = bool(buys5 >= 35 and (sells5 == 0 or buys5 >= int(sells5 * 1.8)) and m5 >= _min_seeded_m5)
-        if _is_ultra_early_seed:
-            _min_seeded_vol = _min_seeded_vol_base
-            _min_seeded_buys = 25
-            _min_seeded_sells = 0
-        elif _is_retail_surge:
-            _min_seeded_vol = max(_min_seeded_vol_base, liq_usd * 0.12)
-            _min_seeded_buys = 25
-            _min_seeded_sells = 0
-        else:
-            _min_seeded_vol = max(_min_seeded_vol_base, liq_usd * _min_seeded_turn)
-            _min_seeded_buys = _min_seeded_buys_cfg
-            _min_seeded_sells = int(getattr(config, "RUG_HUNTER_SEEDED_MIN_SELLS", 1))
 
-        if vol5_usd < _min_seeded_vol:
-            return False, f"rh-seeded-low-vol5 ${vol5_usd:,.0f} < ${_min_seeded_vol:,.0f} (liq=${liq_usd:,.0f})"
-        if buys5 < _min_seeded_buys:
-            return False, f"rh-seeded-few-buys {buys5} < {_min_seeded_buys}"
-        if sells5 < _min_seeded_sells:
-            return False, f"rh-seeded-few-sells {sells5} < {_min_seeded_sells}"
-
-        _is_high_turnover_flow = bool(
-            (liq_usd > 0 and (vol5_usd / liq_usd) >= 0.70)
-            or vol5_usd >= 10000.0
-            or buys5 >= 60
-        )
-        if _is_high_turnover_flow:
-            if m5 >= 20.0 and buys5 >= 50:
-                # Скальперы фиксируют прибыль на ракете, но свеча растёт (кейс FIONA +2544%)
-                if sells5 > 0 and buys5 < int(sells5 * 0.95):
-                    return False, f"rh-seeded-weak-ratio {buys5}b/{sells5}s (<0.95x)"
-            else:
-                if sells5 > 0 and buys5 < sells5:
-                    return False, f"rh-seeded-weak-ratio {buys5}b/{sells5}s (<1.0x)"
-        elif not (_is_retail_surge or _is_ultra_early_seed):
-            if sells5 > 0 and buys5 < int(sells5 * 1.15):
-                return False, f"rh-seeded-weak-ratio {buys5}b/{sells5}s (<1.15x)"
-
-        if m5 < _min_seeded_m5 and not _is_ultra_early_seed:
-            return False, f"rh-seeded-weak-m5 {m5:+.1f}% < +{_min_seeded_m5:.0f}%"
+        if not (_is_one_way_surge or _is_whale_real_demand or _is_ultra_early_seed):
+            if vol5_usd < 4000.0:
+                return False, f"rh-seeded-low-vol5 ${vol5_usd:,.0f} < $4,000 (liq=${liq_usd:,.0f})"
+            if m5 < 12.0:
+                return False, f"rh-seeded-weak-m5 {m5:+.1f}% < +12%"
+            return False, f"rh-seeded-two-sided-wash {buys5}b/{sells5}s ({_bs_s:.2f}x, avg=${_avg_tx_s:.1f} < $40) — фильтр wash-рагов ASCEND/PELAGO"
             
         # Китовая ловушка дева ($20k+ liq): реалистичный чек в Solana до $350-$450
         avg_tx_seeded = vol5_usd / max(1, buys5 + sells5)
@@ -555,34 +547,16 @@ def snapshot_rugger_wallets(rc_data: Optional[dict], pool_accounts: Optional[set
 
 
 def get_rug_hunter_tp_ladder(is_unlocked: bool = True) -> tuple:
-    """Мунбэг-лесенка для стратегии Rug Hunter:
-    - Для UNLOCKED-LP: TP1 +35% (40%), TP2 +90% (30%), TP3 +250% (15%), TP4 +500% (10%), TP5 +1000% (100% остатка).
-      На незалоченном пуле фиксируем тело депозита на TP1, гарантируем профит на TP2,
-      а лунная сумка (30%) летит до реальных иксов (3.5x-11x) под защитой трейлинг-стопа!
-    - Для SEEDED / CABAL / LOCKED: полная 5-уровневая лесенка до 11x.
-    """
-    if is_unlocked:
-        return (
-            float(getattr(config, "RUG_HUNTER_UNLOCKED_TP1_PCT", 0.35)),
-            float(getattr(config, "RUG_HUNTER_UNLOCKED_TP1_SELL_FRAC", 0.40)),
-            float(getattr(config, "RUG_HUNTER_UNLOCKED_TP2_PCT", 0.90)),
-            float(getattr(config, "RUG_HUNTER_UNLOCKED_TP2_SELL_FRAC", 0.30)),
-            float(getattr(config, "RUG_HUNTER_UNLOCKED_TP3_PCT", 2.50)),
-            float(getattr(config, "RUG_HUNTER_UNLOCKED_TP3_SELL_FRAC", 0.15)),
-            float(getattr(config, "RUG_HUNTER_UNLOCKED_TP4_PCT", 5.00)),
-            float(getattr(config, "RUG_HUNTER_UNLOCKED_TP4_SELL_FRAC", 0.10)),
-            float(getattr(config, "RUG_HUNTER_UNLOCKED_TP5_PCT", 10.00)),
-            float(getattr(config, "RUG_HUNTER_UNLOCKED_TP5_SELL_FRAC", 1.00)),
-        )
+    """100% удержание без частичной лесенки: TP1..TP4 = 0%, закрытие 100% позиции на пике по тралу/полке или джекпоту TP5 (+1000%)."""
     return (
-        float(getattr(config, "RUG_HUNTER_TP1_PCT", 0.35)),
-        float(getattr(config, "RUG_HUNTER_TP1_SELL_FRAC", 0.35)),
-        float(getattr(config, "RUG_HUNTER_TP2_PCT", 1.10)),
-        float(getattr(config, "RUG_HUNTER_TP2_SELL_FRAC", 0.30)),
-        float(getattr(config, "RUG_HUNTER_TP3_PCT", 2.50)),
-        float(getattr(config, "RUG_HUNTER_TP3_SELL_FRAC", 0.15)),
-        float(getattr(config, "RUG_HUNTER_TP4_PCT", 5.00)),
-        float(getattr(config, "RUG_HUNTER_TP4_SELL_FRAC", 0.10)),
+        float(getattr(config, "RUG_HUNTER_TP1_PCT", 0.20)),
+        float(getattr(config, "RUG_HUNTER_TP1_SELL_FRAC", 0.0)),
+        float(getattr(config, "RUG_HUNTER_TP2_PCT", 0.48)),
+        float(getattr(config, "RUG_HUNTER_TP2_SELL_FRAC", 0.0)),
+        float(getattr(config, "RUG_HUNTER_TP3_PCT", 1.10)),
+        float(getattr(config, "RUG_HUNTER_TP3_SELL_FRAC", 0.0)),
+        float(getattr(config, "RUG_HUNTER_TP4_PCT", 2.40)),
+        float(getattr(config, "RUG_HUNTER_TP4_SELL_FRAC", 0.0)),
         float(getattr(config, "RUG_HUNTER_TP5_PCT", 10.00)),
         float(getattr(config, "RUG_HUNTER_TP5_SELL_FRAC", 1.00)),
     )
@@ -712,15 +686,14 @@ def evaluate_rug_hunter_exit(position, current_price: float) -> Optional[str]:
             and (_s5_exit == 0 or _b5_exit >= int(_s5_exit * 1.25))
         )
 
-        # Г-Плюс. МГНОВЕННАЯ ФИКСАЦИЯ ЗАСТОЯ НА ПИКЕ ДО RemoveLiquidity (фикс MOLE -4.34%, Lore/JaoJiu/sol -40% на 2.1м и защита Partying +15%):
-        # Девы на SEEDED/UNLOCKED пулах НЕ роняют цену на -24% перед рагом — цена встаёт «полкой» в плюсе, и дев одним блоком вынимает LP!
-        # 1) Если TP1 ещё НЕ взят, пик был >= +11% (не режем накопление +6.5% вроде 穗穗与羊 +110% ATH), мы в плюсе >= +6% и >= 60с нет ATH — забираем профит!
-        if (not getattr(position, "tp1_done", False)) and minutes_held >= 1.15 and max_pnl_pct >= 0.11 and pnl_pct >= 0.06 and peak_age_sec >= 60.0 and not _is_mega_active_wave:
-            return f"🎯 RH Peak-Stall Profit Take ({pnl_pct*100:+.1f}% после пика +{max_pnl_pct*100:.1f}%, {peak_age_sec:.0f}с без нового ATH — фиксация плюса до рага!)"
-        # 2) Если взят только TP1 (без TP2 +48%) — ждём не более 55с без ATH (фикс Lore/JaoJiu/sol, которые скамились на 2.1м до 85с!); после TP2 — 85с:
-        _eff_top_stall = _peak_stall_lim if bool(getattr(position, "tp2_done", False)) else min(55.0, _peak_stall_lim)
+        # Г-Плюс. 100%-РАЗМЕРНАЯ ФИКСАЦИЯ ЗАСТОЯ НА ПИКЕ ДО RemoveLiquidity (БЕЗ частичной лесенки — забираем 100% прибыли!):
+        # 1) Если пик был +11%..+19%, мы в плюсе >= +6% и >= 60с нет нового ATH — фиксируем 100% в кэш!
+        if (not _is_breakout_runner) and minutes_held >= 1.15 and max_pnl_pct >= 0.11 and pnl_pct >= 0.06 and peak_age_sec >= 60.0 and not _is_mega_active_wave:
+            return f"🎯 RH Peak-Stall Profit Take ({pnl_pct*100:+.1f}% после пика +{max_pnl_pct*100:.1f}%, {peak_age_sec:.0f}с без нового ATH — фиксация 100% плюса до рага!)"
+        # 2) Если пик >= +20% (пробой взят): пока обновляются хаи — 100% позиции летит в иксы; как только полка >= 55с (или 75с на +85%+) — выходим 100% в плюс!
+        _eff_top_stall = max(75.0, _peak_stall_lim) if max_pnl_pct >= 0.85 else min(55.0, _peak_stall_lim)
         if _is_breakout_runner and minutes_held >= 1.25 and pnl_pct >= 0.04 and peak_age_sec >= _eff_top_stall and not _is_mega_active_wave:
-            return f"🎯 RH Top-Stall Harvest ({pnl_pct*100:+.1f}% после пика +{max_pnl_pct*100:.1f}%, {peak_age_sec:.0f}с полка без ATH — выход в плюс до RemoveLiquidity!)"
+            return f"🎯 RH Top-Stall Harvest ({pnl_pct*100:+.1f}% после пика +{max_pnl_pct*100:.1f}%, {peak_age_sec:.0f}с полка без ATH — 100% выход в плюс до RemoveLiquidity!)"
 
         # Г0. Специализированные выходы для SEEDED-LP БЕЗ взятого TP1 (< +20%):
         if is_seeded_mode and not _is_breakout_runner:
@@ -750,8 +723,8 @@ def evaluate_rug_hunter_exit(position, current_price: float) -> Optional[str]:
         _base_max_age = float(getattr(config, "RUG_HUNTER_UNLOCKED_MAX_POOL_AGE_MIN", 4.2))
         _rocket_max_age = float(getattr(config, "RUG_HUNTER_ROCKET_MAX_POOL_AGE_MIN", 8.0))
         _moonbag_max_age = float(getattr(config, "RUG_HUNTER_MOONBAG_MAX_POOL_AGE_MIN", 38.0))
-        _is_tp2_secured = bool(getattr(position, "tp2_done", False) or max_pnl_pct >= 0.85)
-        _allow_long_moonbag = bool(_is_tp2_secured and _v5_exit >= 20000.0 and peak_age_sec < _peak_stall_lim)
+        _is_tp2_secured = bool(getattr(position, "tp2_done", False) or max_pnl_pct >= 0.48)
+        _allow_long_moonbag = bool(_is_tp2_secured and _v5_exit >= 20000.0 and peak_age_sec < max(75.0, _peak_stall_lim))
         _is_rocket_trending = bool(
             _is_breakout_runner
             or (pnl_pct >= 0.03 and _buyers_alive)
@@ -762,31 +735,26 @@ def evaluate_rug_hunter_exit(position, current_price: float) -> Optional[str]:
             return f"🎯 RH Pre-Rug Evac ({pnl_pct*100:+.1f}%, возраст пула {pool_age_min:.1f}м >= {_effective_max_pool_age:.1f}м — {_evac_msg})"
 
         # Д. Застой после пампа с откатом (Stall Evac):
-        _unl_stall_s = float(getattr(config, "RUG_HUNTER_UNLOCKED_STALL_SEC", 150.0))
         if max_pnl_pct >= 0.30 and peak_age_sec >= 75.0 and drop_from_peak >= 0.16:
             return f"🎯 RH Stall Evac ({pnl_pct*100:+.1f}%, застой {peak_age_sec:.0f}с после пика +{max_pnl_pct*100:.1f}%)"
 
-        # Е. Ступенчатый трейлинг-стоп для незалоченных пулов (без «слепой зоны» +25%..+80%!):
-        # - До +48% при tp1_done=True не душим мунбэг (даём спокойно откатиться к +3%..+10% перед 2-й волной).
-        # - От +48%..+84% (зона MB +77%, Trenchors +79%, SOLGORITHM +60%): трейл 24% от пика фиксирует остаток в жирный плюс до слива!
-        # - От +85%..+199%: трейл 28%; от +200%+: трейл 30% для сёрфа 3x-25x ракет!
-        _tp1_already = bool(getattr(position, "tp1_done", False) or getattr(position, "is_moonbag", False))
+        # Е. Ступенчатый 100%-позиционный трейлинг-стоп (без ранней раздачи по лесенке — забираем весь импульс!):
         if max_pnl_pct >= 2.00:
-            _active_trail_drop = 0.30
-        elif max_pnl_pct >= 0.85:
-            _active_trail_drop = 0.28
-        elif max_pnl_pct >= 0.48:
             _active_trail_drop = 0.24
-        elif (not _tp1_already) and max_pnl_pct >= 0.32:
-            _active_trail_drop = float(getattr(config, "RUG_HUNTER_UNLOCKED_TRAIL_DROP_PCT", 0.22))
+        elif max_pnl_pct >= 0.85:
+            _active_trail_drop = 0.22
+        elif max_pnl_pct >= 0.45:
+            _active_trail_drop = 0.20
+        elif max_pnl_pct >= 0.30 and minutes_held >= 1.0:
+            _active_trail_drop = 0.18
         else:
             _active_trail_drop = 99.0
         if _active_trail_drop < 1.0 and drop_from_peak >= _active_trail_drop:
-            return f"🎯 RH {'Moonbag' if _tp1_already else 'Tight'} Trail (+{pnl_pct*100:+.1f}%, откат {drop_from_peak*100:.1f}% от пика +{max_pnl_pct*100:.1f}%)"
+            return f"🎯 RH Runner Trail (+{pnl_pct*100:+.1f}%, откат {drop_from_peak*100:.1f}% от пика +{max_pnl_pct*100:.1f}%)"
 
         # Ж. Абсолютный лимит удержания безопасности (сбрасываем ТОЛЬКО застрявшие позиции PnL < +3% после 3.8м):
         _unl_safety_max = float(getattr(config, "RUG_HUNTER_UNLOCKED_SAFETY_MIN", 3.8))
-        if minutes_held >= _unl_safety_max and pnl_pct < 0.03 and not getattr(position, "tp1_done", False):
+        if minutes_held >= _unl_safety_max and pnl_pct < 0.03 and not _is_breakout_runner:
             return f"🎯 RH Safety Time-Cap ({pnl_pct*100:+.1f}%, {_unl_safety_max:.1f}м без роста — выход до LP-рага)"
 
     else:
@@ -794,33 +762,27 @@ def evaluate_rug_hunter_exit(position, current_price: float) -> Optional[str]:
         trail_act = float(getattr(config, "RUG_HUNTER_TRAIL_ACT_PCT", 0.32))
         trail_drop = float(getattr(config, "RUG_HUNTER_TRAIL_DROP_PCT", 0.22))
         if max_pnl_pct >= trail_act and drop_from_peak >= trail_drop:
-            return f"🎯 RH Moonbag Trail (+{pnl_pct*100:+.1f}%, откат {drop_from_peak*100:.1f}% от пика +{max_pnl_pct*100:.1f}%)"
+            return f"🎯 RH Runner Trail (+{pnl_pct*100:+.1f}%, откат {drop_from_peak*100:.1f}% от пика +{max_pnl_pct*100:.1f}%)"
 
         # Тайм-кэп для залоченных пулов (до 15 минут):
         base_max_hold = 15.0 if pnl_pct >= 0.15 else float(getattr(config, "RUG_HUNTER_MAX_HOLD_MIN", 3.8))
         if minutes_held >= base_max_hold:
             return f"🎯 RH Time-Cap Exit ({pnl_pct*100:+.1f}%, лимит {base_max_hold:.1f}м для {rh_mode})"
 
-    # 5. Pro Breakeven & Time-Activated Profit Shield:
-    # - Пик >= +28% (TP1 зона) → пол +10% (железная фиксация прибыли)
-    # - Пик >= +22% → пол +4% (базовая защита без преждевременного выбивания на 1-й минуте, фикс WHITE +78.8%)
-    # - После 3.8м возраста пула (зрелая зона риска рага): если пик был >= +15% → пол +4%, если пик >= +6% → пол +1.5%
-    # 5. Ступенчатый Profit Ratchet (фиксирует завоёванные уровни +50%/+85%/+200% до слива, но не душит ранний мунбэг после TP1):
+    # 5. Ступенчатый 100%-позиционный Profit Ratchet (без лесенки фиксирует крупный профит целиком и не отдаёт ракету в минус!):
     if max_pnl_pct >= 2.00:
-        be_floor = 0.90
+        be_floor = max(1.20, round(max_pnl_pct * 0.62, 2))
     elif max_pnl_pct >= 0.85:
-        be_floor = 0.38
+        be_floor = max(0.48, round(max_pnl_pct * 0.56, 2))
     elif max_pnl_pct >= 0.50:
-        be_floor = 0.18
-    elif bool(getattr(position, "tp1_done", False)):
-        # На первых 2 минутах после TP1 допускаем ретест точки входа до -2.0% (фикс Solmas +9% на 0.9м -> +134% ATH!), после 2м зажимаем +1.5%:
-        be_floor = -0.02 if minutes_held < 2.0 else 0.015
+        be_floor = 0.24
     elif max_pnl_pct >= 0.35:
-        be_floor = 0.08
-    elif max_pnl_pct >= 0.24:
+        be_floor = 0.12
+    elif max_pnl_pct >= 0.24 or bool(getattr(position, "tp1_done", False)):
+        # На первых 2 минутах допускаем ретест точки входа до -2.0% (фикс Solmas +9% на 0.9м -> +134% ATH!), после 2м зажимаем +4%:
+        be_floor = -0.02 if minutes_held < 2.0 else 0.04
+    elif is_unlocked_or_seeded and minutes_held >= 2.5 and max_pnl_pct >= 0.16:
         be_floor = 0.02
-    elif is_unlocked_or_seeded and minutes_held >= 3.0 and max_pnl_pct >= 0.16:
-        be_floor = 0.015
     else:
         be_floor = -99.0
     if be_floor > -99.0 and pnl_pct <= be_floor:

@@ -118,36 +118,33 @@ class MatureExitManager:
                 if s5_chk >= 12 and (b5_chk / max(1, s5_chk)) < 0.35:
                     return f"Early Seller Dump Cut ({pnl_pct*100:.1f}%, {b5_chk}b/{s5_chk}s)"
 
-            # ⚡ РАННИЙ СРЕЗ ЗАТУХАЮЩЕГО ИМПУЛЬСА (Early Momentum Failure Cut):
-            # Если токен за 60-150 секунд так и не пошёл в рост (max_pnl_pct < +3.5%) и подтверждённо уходит в минус (<= -11.0%),
-            # при этом 1м свеча красная или продавцы душат спрос (2 тика подтверждения — защита от 1-тик фитиля):
-            if 1.0 <= minutes_held <= 2.5 and pnl_pct <= -0.11 and max_pnl_pct < 0.035:
+            # ⚡ РАННИЙ СРЕЗ ЗАТУХАЮЩЕГО ИМПУЛЬСА (Early Momentum Failure Cut — расширен до -18%, чтобы не выбивать фитили перед 3x-10x!):
+            if 1.0 <= minutes_held <= 2.5 and pnl_pct <= -0.18 and max_pnl_pct < 0.04:
                 _pc_f = _pd_chk.get("priceChange") or {}
                 _m1_f = float(_pc_f.get("m1", 0) or 0)
                 _tx_f = (_pd_chk.get("txns") or {}).get("m5") or {}
                 _b_f = int(_tx_f.get("buys", 0) or 0)
                 _s_f = int(_tx_f.get("sells", 0) or 0)
-                if _m1_f <= -0.2 or _s_f > _b_f or (_s_f >= 4 and (_b_f / max(1, _s_f)) < 1.15):
+                if _s_f >= max(4, int(_b_f * 1.4)) and _m1_f <= -2.0:
                     _emf_c = int(getattr(position, "_em_fail_n", 0) or 0) + 1
                     position._em_fail_n = _emf_c
-                    if _emf_c >= 2 or pnl_pct <= -0.16:
+                    if _emf_c >= 2:
                         return f"⚡ Early Momentum Failure Cut ({pnl_pct*100:.1f}%, {minutes_held*60:.0f}с без импульса — срез убытка)"
                 else:
                     position._em_fail_n = 0
             else:
                 position._em_fail_n = 0
 
-            # СБРОС МОМЕНТАЛЬНОГО РАГА НА ПЕРВОЙ СВЕЧЕ (First Candle Rug Exit)
-            # Даём 30 секунд на проход стартового спреда; если после 30с дев сливает стек (m1 <= -12% или продавцы > 60%) — режем.
-            if 0.50 <= minutes_held <= 3.0 and pnl_pct <= -0.13:
+            # СБРОС МОМЕНТАЛЬНОГО РАГА НА ПЕРВОЙ СВЕЧЕ (First Candle Rug Exit — только жёсткий слив <= -19%!)
+            if 0.50 <= minutes_held <= 3.0 and pnl_pct <= -0.19:
                 _pc_chk = _pd_chk.get("priceChange") or {}
                 _m1_c = float(_pc_chk.get("m1", 0) or 0)
                 _txns = (_pd_chk.get("txns") or {}).get("m5") or {}
                 _b5 = int(_txns.get("buys", 0) or 0)
                 _s5 = int(_txns.get("sells", 0) or 0)
-                if _m1_c <= -12.0:
+                if _m1_c <= -16.0:
                     return f"🚨 First Candle Rug Dump: 1m crash ({_m1_c:.0f}%, PnL {pnl_pct*100:.1f}%)"
-                if _s5 >= 6 and (_b5 / max(1, _s5)) < 0.40:
+                if _s5 >= 8 and (_b5 / max(1, _s5)) < 0.35:
                     return f"🚨 First Candle Rug Cut: Sellers dominating ({_b5}b/{_s5}s, PnL {pnl_pct*100:.1f}%)"
 
         _pd_pos = getattr(position, "pair_data", None) or getattr(position, "last_pair_data", None) or {}
@@ -164,8 +161,8 @@ class MatureExitManager:
         # =========================================================================
         # Даём сделке минимум 45 секунд на проход стартового спреда и снайперского фитиля
         # (фикс VICE: -16.2% на 11-й секунде -> затем ракета +82.8%!).
-        # Если на 45-120с монета ни разу не показала +3.0% и 2 тика подряд держится <= -12.0% — режем убыток.
-        if 0.75 <= minutes_held <= 2.0 and max_pnl_pct < 0.030 and pnl_pct <= -0.12:
+        # Если на 1.0-2.5м монета ни разу не показала +4.0% и 2 тика подряд держится <= -18.0% — режем убыток.
+        if 1.0 <= minutes_held <= 2.5 and max_pnl_pct < 0.040 and pnl_pct <= -0.18:
             _early_c = int(getattr(position, "_early_scratch_n", 0) or 0) + 1
             position._early_scratch_n = _early_c
             if _early_c >= 2:
@@ -245,7 +242,10 @@ class MatureExitManager:
         # =========================================================================
         _tp1_t, _tp1_f, _tp2_t, _tp2_f, _tp3_t, _tp3_f, _tp4_t, _tp4_f, _tp5_t, _tp5_f = config.get_sol_tp_ladder(_is_unlocked)
 
-        # TP1: частичные фиксации (TP1/TP2) выполняются в main.py через tracker.partial_close_position.
+        # TP1: частичная фиксация 50% на 2x (+100%) -> 100% тела возвращено, остаток 50% летит как Risk-Free Moonbag на 5x-30x!
+        if _allow_partial_tp and not _is_mb and not getattr(position, "tp1_done", False) and 0.0 < _tp1_f < 1.0 and pnl_pct >= _tp1_t and minutes_held >= 0.20:
+            return "PARTIAL_TP1_TRIGGER"
+
         # Если TP1_SELL_FRAC >= 1.0 (задана полная ликвидация без мунбэга), только тогда закрываем всю позицию:
         if _tp1_f >= 1.0 and not getattr(position, "tp1_done", False) and pnl_pct >= _tp1_t and minutes_held >= 0.20:
             position.tp1_done = True
@@ -256,29 +256,21 @@ class MatureExitManager:
             return f"TP2 (+{pnl_pct*100:.1f}%, продано 100%)"
 
         # =========================================================================
-        # 3. ДИНАМИЧЕСКИЙ ТРЕЙЛИНГ ПО ЦЕНЕ ОТ ATH И ПОЛ ПРИБЫЛИ (ДЛЯ РАКЕТ 2x-10x!)
+        # 3. MOONSHOT RUNNER ТРЕЙЛИНГ ПО ЦЕНЕ ОТ ATH И ПОЛ ПРИБЫЛИ (ДЛЯ 2x-30x+!)
         # =========================================================================
-        # ВАЖНО:
-        # - До пика +45% НЕ включаем Breakeven / Floor / Trailing — иначе 6x-8x ракеты вытряхивает
-        #   на первой коррекции (кейсы DCTC +763% вышел на +23%, GTASZN +635% вышел на +2%, GTAgent +65% вышел в -1.3%)!
-        # - Трейлинг измеряется СТРОГО как реальный откат ЦЕНЫ от пика ((max_price - price) / max_price),
-        #   а НЕ как доля от max_pnl_pct (при +35% старая формула давала срез на -5.7% цены!).
-        # - После TP1 (+110%, 50% продано -> Risk-Free Moonbag) даём мунбэгу широкий трейлинг 28-32% для полёта в 5x-10x!
-        _has_tp1 = bool(_is_mb or getattr(position, "tp1_done", False))
-        # Защита от slow-cook cabal рагов (кейс FIONA: 15м лесенкой +15%..+68% -> 1-блоковый сброс -96.3% на 16-й мин!):
-        # Если монета не пробила TP1 (+35%) за 12 минут, это не взрывная ракета — забираем профит / выходим до дампа.
-        # ВАЖНО: не режем монету, если она прямо сейчас обновляет локальные хаи (_peak_age_min < 2.5m) или активно идёт к TP1!
-        _sc_prof_m = float(getattr(config, "SLOW_COOK_PROFIT_EXIT_MIN", 12.0) or 12.0)
-        _sc_hard_m = float(getattr(config, "SLOW_COOK_HARD_EXIT_MIN", 15.0) or 15.0)
+        _has_tp1 = bool(_is_mb or getattr(position, "tp1_done", False) or max_pnl_pct >= 0.50)
+        # Защита от slow-cook cabal рагов: если монета не пробила +50% за 15-20 минут — фиксируем/выходим до дампа.
+        _sc_prof_m = float(getattr(config, "SLOW_COOK_PROFIT_EXIT_MIN", 15.0) or 15.0)
+        _sc_hard_m = float(getattr(config, "SLOW_COOK_HARD_EXIT_MIN", 20.0) or 20.0)
         if not _has_tp1 and _sc_prof_m > 0 and minutes_held >= _sc_prof_m:
-            if pnl_pct >= 0.05 and _peak_age_min >= 2.5 and pnl_pct < 0.35:
-                return f"⏱️ Slow-Cook Profit Harvest (+{pnl_pct*100:.1f}%, {minutes_held:.0f}м без пробоя TP1 — фиксация до кабал-дампа)"
-            if _sc_hard_m > 0 and minutes_held >= _sc_hard_m and pnl_pct < 0.20:
+            if pnl_pct >= 0.06 and _peak_age_min >= 3.0 and pnl_pct < 0.50:
+                return f"⏱️ Slow-Cook Profit Harvest (+{pnl_pct*100:.1f}%, {minutes_held:.0f}м без пробоя +50% — фиксация до кабал-дампа)"
+            if _sc_hard_m > 0 and minutes_held >= _sc_hard_m and pnl_pct < 0.25:
                 return f"⏱️ Slow-Cook Timeout Exit ({pnl_pct*100:+.1f}%, {minutes_held:.0f}м без ракеты — защита от slow-cook рага)"
-        if max_pnl_pct >= 3.00 and _peak_age_min >= 12.0:
+        if max_pnl_pct >= 5.00 and _peak_age_min >= 25.0:
             return f"Parabolic Harvest (+{pnl_pct*100:.0f}% locked, пик был +{max_pnl_pct*100:.0f}%, {_peak_age_min:.0f}m без нового максимума)"
 
-        _be_thr = float(getattr(config, "BREAKEVEN_PCT", 0.45) or 0.45)
+        _be_thr = float(getattr(config, "BREAKEVEN_PCT", 0.50) or 0.50)
         _floor_pnl = None
         _trail_price_drop = None
         _drop_from_peak = (
@@ -286,31 +278,22 @@ class MatureExitManager:
             if position.max_price_usd > 0 else 0.0
         )
 
-        if _has_tp1:
-            # Risk-Free Moonbag (50% уже окупили ставку на +110% TP1):
-            if max_pnl_pct >= 4.00:       # 5x+ мега-ракета: широкий трейл -28% от цены пика, пол +200%+
-                _floor_pnl = max(2.00, round(max_pnl_pct * 0.55, 2))
-                _trail_price_drop = 0.28
-            elif max_pnl_pct >= 2.00:     # 3x..5x ракета: трейл -30% от цены пика, пол +90%
-                _floor_pnl = 0.90
-                _trail_price_drop = 0.30
-            else:                         # 2.1x..3x (сразу после TP1): трейл -32% от пика, пол +15% (никогда в минус!)
-                _floor_pnl = 0.15
-                _trail_price_drop = 0.32
-        else:
-            # До TP1 (+110%): даём ракете дышать на откатах -25%, не вытряхивая на +15%..+35% шуме!
-            if max_pnl_pct >= 1.10:
-                _floor_pnl = 0.50
-                _trail_price_drop = 0.28
-            elif max_pnl_pct >= 0.80:     # +80%..+110%: фиксируем минимум +35%, трейл -26% от цены пика
-                _floor_pnl = 0.35
-                _trail_price_drop = 0.26
-            elif max_pnl_pct >= 0.55:     # +55%..+80% (GTAgent +65%, GTASANTA +76%): пол +15%, трейл -26% с +72%
-                _floor_pnl = 0.15
-                _trail_price_drop = 0.26 if max_pnl_pct >= 0.72 else None
-            elif max_pnl_pct >= _be_thr:  # +45%..+55%: Breakeven Shield (+3%, перекрывает комиссии)
-                _floor_pnl = 0.03
-                _trail_price_drop = None
+        # Широкий Moonshot Runner Ratchet & Trailing (даёт дышать 2x-30x+ ракетам):
+        if max_pnl_pct >= 9.00:       # 10x+ мега-ракета
+            _floor_pnl = round(max_pnl_pct * 0.65, 2)
+            _trail_price_drop = 0.30
+        elif max_pnl_pct >= 3.00:     # 4x–10x
+            _floor_pnl = round(max_pnl_pct * 0.58, 2)
+            _trail_price_drop = 0.28
+        elif max_pnl_pct >= 1.00:     # 2x–4x
+            _floor_pnl = round(max_pnl_pct * 0.52, 2)
+            _trail_price_drop = 0.28
+        elif max_pnl_pct >= 0.70:     # +70%..+100%
+            _floor_pnl = 0.22
+            _trail_price_drop = 0.26
+        elif max_pnl_pct >= _be_thr:  # +50%..+70% -> безубыток +6% (перекрывает комиссии)
+            _floor_pnl = 0.06
+            _trail_price_drop = None
 
         # 1. Трейлинг-стоп по реальному откату цены от ATH (2 тика подтверждения против ложного прокола):
         if _trail_price_drop is not None and _drop_from_peak >= _trail_price_drop:
@@ -322,7 +305,7 @@ class MatureExitManager:
             position._trail_conf_n = 0
 
         # 2. Неснижаемый пол прибыли (Floor Lock, 2 тика подтверждения):
-        if _floor_pnl is not None and max_pnl_pct >= 0.55 and pnl_pct <= _floor_pnl:
+        if _floor_pnl is not None and max_pnl_pct >= 0.70 and pnl_pct <= _floor_pnl:
             _fl_c = int(getattr(position, "_floor_conf_n", 0) or 0) + 1
             position._floor_conf_n = _fl_c
             if _fl_c >= 2 or pnl_pct <= (_floor_pnl - 0.08):
@@ -330,8 +313,8 @@ class MatureExitManager:
         else:
             position._floor_conf_n = 0
 
-        # 3. Breakeven Shield: включается только после уверенного отрыва (+45% пик), 2 тика подтверждения:
-        if max_pnl_pct >= _be_thr and pnl_pct <= 0.03:
+        # 3. Breakeven Shield: включается только после уверенного отрыва (+50% пик), пол +6% перекрывает комиссии Solana:
+        if max_pnl_pct >= _be_thr and pnl_pct <= 0.06:
             _be_c = int(getattr(position, "_be_conf_n", 0) or 0) + 1
             position._be_conf_n = _be_c
             if _be_c >= 2 or pnl_pct <= -0.02:
@@ -397,8 +380,8 @@ class MatureExitManager:
         # =========================================================================
         # 5. MAX HOLD TIMEOUT (ДАЁМ РАКЕТАМ ДО 38-55 МИНУТ НА РАЗГОН 2x-10x)
         # =========================================================================
-        _mb_max_hold = float(getattr(config, "MOONBAG_MAX_HOLD_MIN", 55.0)) if _is_mb else 38.0
-        if not _is_mb and minutes_held >= 20.0 and 0.03 <= pnl_pct < 0.25 and _peak_age_min >= 8.0:
+        _mb_max_hold = float(getattr(config, "MOONBAG_MAX_HOLD_MIN", 55.0)) if (_is_mb or max_pnl_pct >= 0.35) else 38.0
+        if not (_is_mb or max_pnl_pct >= 0.35) and minutes_held >= 20.0 and 0.03 <= pnl_pct < 0.25 and _peak_age_min >= 8.0:
             return f"Max Hold Profit Take (+{pnl_pct*100:.1f}% locked at {minutes_held:.0f}m, {_peak_age_min:.0f}m no ATH)"
         if _is_mb and minutes_held >= 60.0 and _peak_age_min >= 25.0:
             return f"Moonbag Max Hold Take ({pnl_pct*100:+.1f}% at {minutes_held:.0f}m, {_peak_age_min:.0f}m no ATH)"
@@ -460,18 +443,12 @@ class TrailingExitManager:
         if pnl <= _ms_sl:
             return f"Moonshot Hard Stop ({_ms_sl*100:.0f}%)"
 
-        if max_pnl >= self.min_profit and not getattr(position, 'tp_1_hit', False):
-            position.tp_1_hit = True
-            return f"Moonshot TP +{self.min_profit*100:.0f}% (30% продано)"
-
-        if getattr(position, 'tp_1_hit', False):
+        if max_pnl >= self.min_profit:
             trail_stop = position.max_price_usd * (1 - self.trail_pct)
             if current_price <= trail_stop:
-                return f"Moonshot Trailing Stop (-{int(self.trail_pct*100)}% от пика)"
+                return f"Moonshot Trailing Stop (-{int(self.trail_pct*100)}% от пика +{max_pnl*100:.0f}%)"
 
-        for pct, label in [(5.0, "5x"), (20.0, "20x"), (100.0, "100x")]:
-            if max_pnl >= pct and not getattr(position, f'tp_{label}_hit', False):
-                setattr(position, f'tp_{label}_hit', True)
-                return f"Moonshot TP +{pct*100:.0f}% ({label})"
+        if max_pnl >= 10.0:
+            return f"Moonshot Full Harvest (+{pnl*100:.0f}%)"
 
         return None

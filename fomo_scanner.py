@@ -16,7 +16,7 @@ async def fomo_loop(analyzer, tracker):
     ]
     headers = {"Accept": "application/json", "User-Agent": "Mozilla/5.0"}
     
-    seen = set()
+    seen_ts = {}
     
     while True:
         try:
@@ -47,13 +47,14 @@ async def fomo_loop(analyzer, tracker):
                 pass
             
             mints = [m for m in mints if m and 32 <= len(str(m).strip()) <= 44 and not str(m).strip().startswith("0x")]
-            new_mints = list(set(mints) - seen)
+            now_fomo = time.time()
+            if len(seen_ts) > 3000:
+                seen_ts = {k: v for k, v in seen_ts.items() if (now_fomo - v) < 120.0}
+            new_mints = [m for m in dict.fromkeys(mints) if (now_fomo - seen_ts.get(m, 0.0)) >= 90.0]
             
             from fomo_api import push_signal
             for mint in new_mints:
-                seen.add(mint)
-                if len(seen) > 3000:
-                    seen.clear()
+                seen_ts[mint] = now_fomo
                     
                 if mint in tracker.positions or len(tracker.get_open_positions()) >= config.MAX_CONCURRENT_POSITIONS:
                     continue

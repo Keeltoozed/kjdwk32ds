@@ -362,6 +362,8 @@ class CopyTrader:
                 print(f"⚠️ [COPY] Ошибка чтения Supabase: {e}")
 
         min_pnl = float(getattr(_cf, "COPY_MIN_PNL", 300.0))
+        min_tier = int(getattr(_cf, "COPY_MIN_TIER", 3) or 3)
+        _vip_set = set(getattr(_cf, "VIP_KOL_WALLETS", {}).keys())
         # На пуле публичных RPC распределяем до 80 китов по 20 на сокет; с Helius ключом — до 100
         _has_helius = bool(getattr(self, "HELIUS_API_KEY", "")) and not getattr(self, "_helius_disabled", False)
         max_active = int(getattr(_cf, "COPY_MAX_ACTIVE_WHALES", 80)) if not _has_helius else 100
@@ -373,6 +375,8 @@ class CopyTrader:
             tier = int(d.get("tier", 3) or 3)
             if tier <= 0:  # tier <= 0 означает забанен в Supabase
                 self._banned.add(w)
+                continue
+            if tier > min_tier and w not in _vip_set:
                 continue
             pnl = float(d.get("total_pnl", 0.0) or 0.0)
             trades = int(d.get("trade_count", 0) or 0)
@@ -660,8 +664,11 @@ class CopyTrader:
             print(f"🚫 [COPY] Лимит позиций ({len(open_positions)}/{config.MAX_CONCURRENT_POSITIONS}). Пропускаем копитрейд {mint[:8]}.")
             return
         max_copy_slots = int(getattr(config, "COPY_MAX_CONCURRENT_POSITIONS", 3))
+        _cons_win = float(getattr(config, "COPY_CONSENSUS_WINDOW_SEC", 180.0))
+        _n_whales_cons = sum(1 for _ts in (self.whale_buys.get(mint) or {}).values() if (now_c - _ts) <= _cons_win)
+        _is_consensus = (_n_whales_cons >= 2)
         open_copy_positions = [p for p in open_positions.values() if str(getattr(p, "source", "")).startswith("COPY")]
-        if not is_vip and len(open_copy_positions) >= max_copy_slots:
+        if not is_vip and not _is_consensus and len(open_copy_positions) >= max_copy_slots:
             print(f"🚫 [COPY] Заняты все слоты копитрейда ({len(open_copy_positions)}/{max_copy_slots}) — бережём слоты для основного сканера ракет.")
             return
         for _op_m, _op_p in open_positions.items():
@@ -752,12 +759,14 @@ class CopyTrader:
             if not price_usd or price_usd <= 0:
                 return
 
-            # 5. Размер позиции ($5.00 вход по требованию юзера)
+            # 5. Размер позиции (20% от капитала, буст +40% при консенсусе 2+ китов или VIP KOL, кап $250)
             capital = self.tracker.get_total_capital()
-            _pct = float(getattr(config, "COMPOUNDING_PCT", 0.10))
-            _base = float(getattr(config, "TRADE_AMOUNT_USD", getattr(config, "BASE_TRADE_AMOUNT_USD", 5.0)))
-            _cap = float(getattr(config, "COPY_MAX_TICKET_USD", 5.0))
-            position_size = max(_base, min(_cap, capital * _pct))
+            _pct = float(getattr(config, "COMPOUNDING_PCT", 0.20))
+            _boost = float(getattr(config, "COPY_CONSENSUS_BOOST_MULT", 1.40)) if (is_vip or _is_consensus) else 1.0
+            _base = float(getattr(config, "TRADE_AMOUNT_USD", getattr(config, "BASE_TRADE_AMOUNT_USD", 4.0)))
+            _cap = float(getattr(config, "COPY_MAX_TICKET_USD", 250.0))
+            _eff_pct = min(0.35, _pct * _boost)
+            position_size = max(_base, min(_cap, capital * _eff_pct))
 
             # 6. Запоминаем кошелёк кита для этого минта и открываем позицию (с полными фичами и ML-скором!)
             if mint not in self._copy_wallets:
@@ -783,7 +792,12 @@ class CopyTrader:
                 except Exception:
                     pass
 
-            _src_tag = f"COPY:VIP:{trader_name}" if is_vip else f"COPY:{trader_name}"
+            if is_vip:
+                _src_tag = f"COPY:VIP:{trader_name}"
+            elif _is_consensus:
+                _src_tag = f"COPY:CONSENSUS({_n_whales_cons}W):{trader_name}"
+            else:
+                _src_tag = f"COPY:{trader_name}"
             _ok = self.tracker.add_position(
                 clean_symbol,
                 mint,
@@ -796,7 +810,8 @@ class CopyTrader:
                 pair_address=((pair_data or {}).get("pairAddress", "") or ""),
             )
             if _ok is not False:
-                print(f"✅ 👑 🐋 [COPY-EXECUTED] Успешно вошли по сделке {'VIP-кита' if is_vip else 'кита'} {trader_name} в {clean_symbol} на ${position_size:.2f} (цена: ${price_usd})!")
+                _boost_str = f" (boost={_boost:.2f}x)" if _boost > 1.0 else ""
+                print(f"✅ 👑 🐋 [COPY-EXECUTED] Успешно вошли по сделке {'VIP-кита' if is_vip else ('консенсуса ' + str(_n_whales_cons) + ' китов' if _is_consensus else 'кита')} {trader_name} в {clean_symbol} на ${position_size:.2f}{_boost_str} (цена: ${price_usd})!")
             else:
                 print(f"⚠️ [COPY-FAILED] Позиция {clean_symbol} для {trader_name} не была добавлена трекером.")
         finally:

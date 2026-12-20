@@ -734,11 +734,22 @@ class GrokJevEngine:
         _tx_h1_g = (pair_data.get("txns") or {}).get("h1") or {}
         _bh1_g = int(_tx_h1_g.get("buys", 0) or 0)
         _sh1_g = int(_tx_h1_g.get("sells", 0) or 0)
+        _amm_abs_g = bool(
+            not _is_curve_g
+            and eff_liq >= 10000.0
+            and vol_m5 >= 20000.0
+            and (vol_m5 / max(1, b5 + s5)) >= 30.0
+            and m5 >= 20.0
+            and h1 >= 15.0
+            and m1 >= -2.0
+            and (s5 == 0 or b5 >= int(s5 * 0.65))
+        )
         _mom_ok_g, _mom_why_g = _c.evaluate_entry_momentum(
             m5=m5, m1=m1, h1=h1, h6=_h6_val_g,
             age_min=age_min, vol5_usd=vol_m5, liq_usd=eff_liq,
             buys5=b5, sells5=s5, min_h1=_min_h1_g, min_h6=_min_h6_g,
             fdv_usd=fdv_mc,
+            allow_absorbed_buyers=_amm_abs_g,
             is_curve=_is_curve_g,
             buys_h1=_bh1_g if (_bh1_g or _sh1_g) else None,
             sells_h1=_sh1_g if (_bh1_g or _sh1_g) else None,
@@ -766,12 +777,12 @@ class GrokJevEngine:
             _is_cooling_pullback = (not _is_curve_g and -4.5 <= m1 <= -0.5 and m5 <= _fresh_grad_m5_cap and b5 >= s5 * 1.1)
             if not (_is_strong_buyer_breakout_g or _is_cooling_pullback):
                 return False, f"fomo-vertical-m5 m5 {m5:+.1f}% > +{_max_m5_allowed:.0f}% (buying top of vertical pump without cooling pullback, m1={m1:+.1f}%)"
-        if s5 > 8 and b5 < (s5 * 0.80):
+        if s5 > 8 and b5 < (s5 * 0.80) and not _amm_abs_g:
             return False, f"sellers-dominating {b5}b/{s5}s (more sellers than buyers in m5)"
 
         # Давление продаж и сброс китов
         _tot_tx_g = b5 + s5
-        _is_hi_vel_rocket_g = (vol_m5 >= 10000.0 and m5 >= 5.0 and b5 >= 50 and m1 >= -4.5 and (s5 == 0 or b5 >= s5 * 0.85))
+        _is_hi_vel_rocket_g = _amm_abs_g or (vol_m5 >= 10000.0 and m5 >= 5.0 and b5 >= 50 and m1 >= -4.5 and (s5 == 0 or b5 >= s5 * 0.85))
         if _tot_tx_g >= 25 and s5 > 0 and not _is_hi_vel_rocket_g:
             _sell_ratio_g = s5 / _tot_tx_g
             _vl_ratio_g = vol_m5 / max(eff_liq, 1.0)

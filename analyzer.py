@@ -73,15 +73,14 @@ def get_rocket_xgb_model():
     return _GLOBAL_ROCKET_XGB
 
 def score_token_with_rocket_xgb(mint: str, pair_data: dict, holders_info: dict = None, return_features: bool = False):
-    """Глобальная быстрая оценка токена моделью Rocket XGBoost v4 в памяти (0ms).
-    Принимает пару DexScreener и опциональные метрики холдеров (top1, top10, dev).
-    Возвращает вероятность ракеты от 0.0 до 100.0%."""
-    model = get_rocket_xgb_model()
-    if model is None or not pair_data:
+    """Глобальная быстрая оценка токена: приоритетно 3-модельный ансамбль V4 (memecoin_v4_ml),
+    с fail-open откатом на legacy rocket_xgb_v3.json при отсутствии бандла."""
+    if not pair_data:
         return (0.0, {}) if return_features else 0.0
     try:
         import time as _t
         import pandas as _pd
+        import config as _cfg_v4
         _pc = pair_data.get("priceChange") or {}
         _m5 = float(_pc.get("m5", 0) or 0)
         _m1 = float(_pc.get("m1", 0) or 0)
@@ -174,6 +173,26 @@ def score_token_with_rocket_xgb(mint: str, pair_data: dict, holders_info: dict =
             "dev_pct": float(_dev),
             "socials": int(_has_soc)
         }
+
+        # Приоритетный скоринг 3-модельным ансамблем V4 (Rocket-50% / Moonshot-2x+ / Anti-Rug, 0 синтетики)
+        if getattr(_cfg_v4, "MEMECOIN_V4_ML_ENABLED", True):
+            try:
+                import memecoin_v4_ml as _v4ml
+                _v4_res = _v4ml.score_v4_3ml(
+                    rkt_features,
+                    max_rug_prob=float(getattr(_cfg_v4, "MEMECOIN_V4_MAX_RUG_PROB", 0.20)),
+                )
+                if _v4_res is not None:
+                    _v4_prob, _v4_meta = _v4_res
+                    rkt_features.update(_v4_meta)
+                    return (_v4_prob, rkt_features) if return_features else _v4_prob
+            except Exception:
+                pass
+
+        model = get_rocket_xgb_model()
+        if model is None:
+            return (0.0, rkt_features) if return_features else 0.0
+
         df = _pd.DataFrame([rkt_features])[FEATURE_COLS]
         prob = float(model.predict_proba(df)[0][1] * 100.0)
         # Анти-утечка rocket_xgb_v3: модель переобучена на dev_pct ∈ (0.1..3.5%) и задирает мусорные
@@ -212,28 +231,54 @@ class Analyzer:
 
         # Предзагрузка моделей в память один раз при старте
         try:
-            import xgboost as xgb
-            self.pump_model = xgb.XGBClassifier()
-            self.pump_model.load_model("pump_model.json")
-        except: 
+            import os as _os_p
+            if _os_p.path.exists("pump_model.json"):
+                import xgboost as xgb
+                self.pump_model = xgb.XGBClassifier()
+                self.pump_model.load_model("pump_model.json")
+            else:
+                self.pump_model = None
+        except Exception:
             self.pump_model = None
-        
+
+        self.v4_bundle = None
         try:
-            import xgboost as xgb
+            import memecoin_v4_ml as _v4_init
+            _b_v4 = _v4_init.load_v4_bundle()
+            if _b_v4 is not None:
+                self.v4_bundle = _b_v4
+                _aucs = _b_v4.get("cv_aucs") or {}
+                print(
+                    f"🚀 [ANALYZER] V4 3-ML Ensemble загружен (N={_b_v4.get('n_train')}, "
+                    f"AUC 50%={_aucs.get('rkt50')}, 2x+={_aucs.get('rkt100')}, Rug={_aucs.get('rug')})!"
+                )
+            else:
+                print("⚠️ [ANALYZER] memecoin_v4_3ml.joblib не найден — используется резервный Rocket XGBoost.")
+        except Exception as _e_v4:
+            print(f"⚠️ [ANALYZER] Ошибка загрузки V4 3-ML: {_e_v4}")
+
+        self.rocket_xgb = None
+        try:
             import os as _os
             _rkt_path = "rocket_xgb_v3.json" if _os.path.exists("rocket_xgb_v3.json") else "rocket_xgb_v2.json"
-            self.rocket_xgb = xgb.XGBClassifier()
-            self.rocket_xgb.load_model(_rkt_path)
-            print(f"🚀 [ANALYZER] Rocket XGBoost ({_rkt_path}) успешно загружена!")
+            if _os.path.exists(_rkt_path):
+                import xgboost as xgb
+                self.rocket_xgb = xgb.XGBClassifier()
+                self.rocket_xgb.load_model(_rkt_path)
+                print(f"🚀 [ANALYZER] Резервный Rocket XGBoost ({_rkt_path}) загружен!")
         except Exception as _e:
             print(f"⚠️ [ANALYZER] Ошибка загрузки Rocket XGBoost: {_e}")
             self.rocket_xgb = None
 
         try:
-            import xgboost as xgb
-            self.raydium_model = xgb.XGBClassifier()
-            self.raydium_model.load_model("raydium_model_dex.json")
-        except: 
+            import os as _os_r
+            if _os_r.path.exists("raydium_model_dex.json"):
+                import xgboost as xgb
+                self.raydium_model = xgb.XGBClassifier()
+                self.raydium_model.load_model("raydium_model_dex.json")
+            else:
+                self.raydium_model = None
+        except Exception:
             self.raydium_model = None
 
     def _rocket(self):
@@ -293,9 +338,9 @@ class Analyzer:
     def score_rocket_xgb(self, mint: str, pair_data: dict, holders_info: dict = None) -> float:
         """Быстрая оценка токена моделью Rocket XGBoost v4 в памяти (0ms).
         Извлекает 20 ключевых фичей без ликеджа и возвращает скор уверенности от 0.0 до 100.0%."""
-        if getattr(self, "rocket_xgb", None) is None:
+        if getattr(self, "v4_bundle", None) is None and getattr(self, "rocket_xgb", None) is None:
             self.rocket_xgb = get_rocket_xgb_model()
-        if getattr(self, "rocket_xgb", None) is None or not pair_data:
+        if (getattr(self, "v4_bundle", None) is None and getattr(self, "rocket_xgb", None) is None) or not pair_data:
             return 0.0
         # ВАЖНО: Никогда не подставляем _last_top10/_last_dev от предыдущего токена при holders_info=None!
         # Иначе концентрация китов проверенного ранее скама утекает в Stage-1 скоринг чистых ракет.
@@ -1680,7 +1725,7 @@ class Analyzer:
         # 6. Быстрый ML-скоринг через актуальную модель rocket_xgb
         ml_score = 0.0
         _whale_ml_thr = float(getattr(config, "ROCKET_XGB_STAGE1_THRESHOLD", 18.0))
-        if pair_data and getattr(self, "rocket_xgb", None) is not None:
+        if pair_data and (getattr(self, "v4_bundle", None) is not None or getattr(self, "rocket_xgb", None) is not None):
             try:
                 ml_score = float(self.score_rocket_xgb(mint, pair_data) or 0.0)
                 self.last_score = ml_score
@@ -1721,7 +1766,7 @@ class Analyzer:
             if mint in self._global_scan_cache:
                 _c_ts, _c_res, _c_sig, _c_score, _c_top10, _c_dev = self._global_scan_cache[mint]
                 _sig_l = str(_c_sig or "").lower()
-                _is_waiting_unl = any(w in _sig_l for w in ("waiting", "rh-too-young", "rh-low-vol5", "rh-too-few-sells", "rh-weak-buyers"))
+                _is_waiting_unl = any(w in _sig_l for w in ("waiting", "rh-too-young", "rh-low-vol5", "rh-seeded-", "rh-too-few-sells", "rh-weak-buyers", "m5-too-slow", "no-rocket-ignition"))
                 _is_term = (not _is_waiting_unl) and any(k in _sig_l for k in (
                     "rugcheck", "scam", "unlocked-lp", "bundle", "honeypot", 
                     "freeze", "mimic", "dead-token", "мёртвый токен", "sybil", 
@@ -2249,8 +2294,36 @@ class Analyzer:
         if _s5_pre > 4 and (_b5_pre / _s5_pre) < _min_bs_cfg:
             _bs_ratio_pre = _b5_pre / _s5_pre
             _pair_addr_wb = str(pair_data.get("pairAddress") or "").strip()
-            # Свежая миграция/разгон с перевесом покупателей (_b5 > _s5) и сильным импульсом (кейс TDC 199b/190s m5 +211%): не режем из-за 0.003 недобора до 1.05x
+            # 1) Свежая миграция/разгон с перевесом покупателей (_b5 > _s5) и сильным импульсом (кейс TDC 199b/190s m5 +211%)
+            # 2) Доказанное через формулу AMM (x*y=k) преобладание долларовых покупок: на пуле >=$8k при обороте >=$15k (avg >=$25)
+            #    свеча m5 >= +20% (h1 >= +15%, m1 >= -2%) математически означает buy_usd >> sell_usd, даже когда мелкие продавцы дробят сделки
+            #    (фиксы пропущенных ракет ANSEM +598% 722b/788s vol5 $76.6k и KONNICHIWA +319% 181b/261s vol5 $24.9k!):
+            _avg_tx_wb = _vm5_pre / max(1, _b5_pre + _s5_pre)
             if _bs_ratio_pre >= 1.00 and _m5 >= 15.0 and _vm5_pre >= 8000.0 and _age_min_pre <= 8.0:
+                _absorbed_by_flow = True
+            elif (
+                not config.is_unmigrated_curve_token(mint, pair_data)
+                and _raw_liq_chk >= 8000.0
+                and _vm5_pre >= 15000.0
+                and _avg_tx_wb >= 25.0
+                and _m5 >= 20.0
+                and _h1 >= 15.0
+                and _m1 >= -2.0
+                and _bs_ratio_pre >= 0.65
+            ):
+                _absorbed_by_flow = True
+                print(f"💎 [AMM-USD-ABSORPTION] {symbol} ({mint[:8]}): {_b5_pre}b/{_s5_pre}s ({_bs_ratio_pre:.2f}x), но m5 +{_m5:.1f}% на vol5 ${_vm5_pre:,.0f} (avg ${_avg_tx_wb:.1f}) доказывает перевес $ покупок — пропуск!")
+            elif (
+                not config.is_unmigrated_curve_token(mint, pair_data)
+                and _bs_ratio_pre >= 0.65
+                and _m5 >= 20.0
+                and _h1 >= 15.0
+                and _m1 >= -2.0
+                and _vm5_pre >= 20000.0
+                and _raw_liq_chk >= 10000.0
+                and (_vm5_pre / max(1, _b5_pre + _s5_pre)) >= 30.0
+            ):
+                # Математический закон AMM (x*y=k): рост цены >=+20% на объёме >=$20k и чеке >=$30 доказывает, что $ покупки >> $ продаж (фиксы ANSEM +598% 722b/788s, KONNICHIWA +319% 181b/261s)!
                 _absorbed_by_flow = True
             elif _bs_ratio_pre >= 0.85 and _m5 >= 12.0 and _vm5_pre >= 6000.0 and _raw_liq_chk >= 7000.0 and _pair_addr_wb:
                 try:
@@ -2300,6 +2373,12 @@ class Analyzer:
             sells_h1=_sh1_pre_a if (_bh1_pre_a or _sh1_pre_a) else None,
         )
         if not _mom_ok_a:
+            if _age_min_pre <= 10.0 and _raw_liq_chk >= 8000.0 and _mom_why_a.startswith(("m5-too-slow", "no-rocket-ignition", "no-demand")):
+                try:
+                    from birth_tracker import birth_tracker as _bt_mom_w
+                    _bt_mom_w.add_to_waiting_room(mint)
+                except Exception:
+                    pass
             return self._deny(
                 mint,
                 _mom_why_a.split("(")[0].strip()[:48],
@@ -2437,7 +2516,7 @@ class Analyzer:
         # (m5, m1, h1, buy/sell ratio, объем, ликвидность, FDV, соцсети) БЕЗ отсева
         # старыми жесткими эвристиками. Если скор < порога (50%), монета отсекается в 0мс.
         # =========================================================================
-        if getattr(self, "rocket_xgb", None) is not None and getattr(config, "ROCKET_XGB_ENABLED", True):
+        if (getattr(self, "v4_bundle", None) is not None or getattr(self, "rocket_xgb", None) is not None) and getattr(config, "ROCKET_XGB_ENABLED", True):
             conf = self.score_rocket_xgb(mint, pair_data)
             threshold = float(getattr(config, "ROCKET_XGB_STAGE1_THRESHOLD", getattr(config, "ROCKET_XGB_THRESHOLD", 13.0)))
             self.last_score = conf
@@ -2448,8 +2527,13 @@ class Analyzer:
             dex_id_low = str(pair_data.get("dexId", "")).lower()
             is_pump_curve = dex_id_low in ("pump", "pumpfun", "meteoradbc")
             if is_pump_curve:
-                # rocket_xgb_v3 обучена на зрелых DEX-пулах и даёт 9-19% свежим 1-5м кривым (ADPAID 10.4% -> +105%)
-                threshold = min(threshold, 10.0)
+                import os as _os_v4_chk
+                if getattr(config, "MEMECOIN_V4_ML_ENABLED", True) and _os_v4_chk.path.exists("memecoin_v4_3ml.joblib"):
+                    # V4 3-ML работает вместе с жёстким Sweet-Spot + Anti-Rug вето
+                    threshold = min(threshold, 10.0)
+                else:
+                    # Legacy rocket_xgb_v3 была обучена на зрелых DEX-пулах
+                    threshold = min(threshold, 10.0)
             _is_canonical_pump = (
                 (mint.lower().endswith("pump") and dex_id_low in ("pump", "pumpfun", "pumpswap", "raydium"))
                 or (is_pump_curve and dex_id_low in ("pump", "pumpfun"))
@@ -2458,6 +2542,34 @@ class Analyzer:
             fdv_val = float(pair_data.get("fdv", 0) or pair_data.get("marketCap", 0) or 0)
             curve_liq = fdv_val * 0.35 if fdv_val > 0 else 0.0
             liq_val = max(raw_liq, curve_liq) if is_pump_curve else raw_liq
+
+            # 🛡️ V4 Anti-Rug Hard Veto (не обходится momentum / hyper-momentum байпасами)
+            _v4_f = getattr(self, "rkt_features_map", {}).get(mint) or getattr(self, "last_rkt_features", None) or {}
+            if getattr(config, "MEMECOIN_V4_ML_ENABLED", True) and float(_v4_f.get("v4_rug_veto", 0.0) or 0.0) >= 0.5:
+                _prug_v = float(_v4_f.get("v4_prug", 0.0) or 0.0)
+                self._deny(
+                    mint,
+                    f"v4-anti-rug-veto p={_prug_v * 100:.0f}%",
+                    f"🛡️ [V4 ANTI-RUG VETO] {symbol} ({mint[:8]}): p_rug={_prug_v * 100:.1f}% превысил потолок — жёсткий отказ."
+                )
+                try:
+                    from shadow_tracker import shadow_tracker
+                    shadow_tracker.log_rejection(
+                        mint=mint,
+                        reason=f"v4-anti-rug-veto p={_prug_v * 100:.1f}%",
+                        symbol=symbol,
+                        chain="solana",
+                        score=conf,
+                        rkt_score=conf,
+                        price=float(pair_data.get("priceUsd", 0) or 0.0),
+                        liquidity=liq_val,
+                        m5_pct=_m5,
+                        source="V4_ANTI_RUG_VETO",
+                        features=_v4_f,
+                    )
+                except Exception:
+                    pass
+                return False
 
             _is_momentum_rocket_a = (
                 (conf + 0.05) >= max(8.0, threshold - 2.0)
@@ -2507,6 +2619,54 @@ class Analyzer:
                         _is_rh_stage1_cand = bool(_rh_s1_ok)
                 except Exception:
                     _is_rh_stage1_cand = False
+
+            # 🎯 Sweet-Spot Hard Gate (отсекает тонкие/старые/мёртвые пулы; не применяется к Rug-Hunter кандидатам)
+            if getattr(config, "SWEETSPOT_GATE_ENABLED", False) and not _is_rh_stage1_cand:
+                _v2l_ss = _vm5_pre / max(liq_val, 1.0)
+                _ss_min_liq = float(getattr(config, "SWEETSPOT_MIN_LIQ_USD", 5000.0))
+                _ss_max_liq = float(getattr(config, "SWEETSPOT_MAX_LIQ_USD", 35000.0))
+                _ss_min_vol5 = float(getattr(config, "SWEETSPOT_MIN_VOL5_USD", 8000.0))
+                _ss_min_buys5 = int(getattr(config, "SWEETSPOT_MIN_BUYS5", 80))
+                _ss_min_v2l = float(getattr(config, "SWEETSPOT_MIN_VOL_TO_LIQ", 0.50))
+                _ss_max_age = float(getattr(config, "SWEETSPOT_MAX_AGE_MIN", 6.0))
+                _ss_reason = None
+                _ss_msg = None
+                if liq_val < _ss_min_liq or liq_val > _ss_max_liq:
+                    _ss_reason = f"sweetspot-liq ${liq_val:,.0f}"
+                    _ss_msg = f"· [SWEET-SPOT] {symbol} ({mint[:8]}): liq=${liq_val:,.0f} вне [${_ss_min_liq:,.0f}..${_ss_max_liq:,.0f}]."
+                elif _vm5_pre < _ss_min_vol5:
+                    _ss_reason = f"sweetspot-vol5 ${_vm5_pre:,.0f}"
+                    _ss_msg = f"· [SWEET-SPOT] {symbol} ({mint[:8]}): vol5=${_vm5_pre:,.0f} < ${_ss_min_vol5:,.0f}."
+                elif _b5_pre < _ss_min_buys5:
+                    _ss_reason = f"sweetspot-buys5 {_b5_pre}"
+                    _ss_msg = f"· [SWEET-SPOT] {symbol} ({mint[:8]}): buys5={_b5_pre} < {_ss_min_buys5}."
+                elif _v2l_ss < _ss_min_v2l:
+                    _ss_reason = f"sweetspot-v2l {_v2l_ss:.2f}"
+                    _ss_msg = f"· [SWEET-SPOT] {symbol} ({mint[:8]}): vol/liq={_v2l_ss:.2f} < {_ss_min_v2l:.2f}."
+                elif _age_min_pre > _ss_max_age:
+                    _ss_reason = f"sweetspot-age {_age_min_pre:.1f}m"
+                    _ss_msg = f"· [SWEET-SPOT] {symbol} ({mint[:8]}): age={_age_min_pre:.1f}m > {_ss_max_age:.1f}m."
+                if _ss_reason is not None:
+                    self._deny(mint, _ss_reason, _ss_msg)
+                    try:
+                        from shadow_tracker import shadow_tracker
+                        shadow_tracker.log_rejection(
+                            mint=mint,
+                            reason=_ss_reason,
+                            symbol=symbol,
+                            chain="solana",
+                            score=conf,
+                            rkt_score=conf,
+                            price=float(pair_data.get("priceUsd", 0) or 0.0),
+                            liquidity=liq_val,
+                            m5_pct=_m5,
+                            source="SWEETSPOT_GATE",
+                            features=_v4_f,
+                        )
+                    except Exception:
+                        pass
+                    return False
+
             if (conf + 0.05) < threshold and not _is_momentum_rocket_a and not _is_hyper_momentum and not _is_rh_stage1_cand:
                 self._deny(mint, f"rocket-xgb {conf:.0f}%", f"· [ROCKET-XGB] {symbol} ({mint[:8]}): уверенность модели {conf:.1f}% < {threshold:.0f}% — отсеян до тяжелых проверок (0ms).")
                 try:
@@ -3233,6 +3393,26 @@ class Analyzer:
                 conf = self.score_rocket_xgb(mint, pair_data, holders_info=_real_holders)
                 self.last_score = conf
                 self.rocket_scores[mint] = conf
+            # Сохраняем реальные ончейн-фичи Stage-2 (для переобучения V5 без заглушек)
+            try:
+                _s2_feats = dict(getattr(self, "rkt_features_map", {}).get(mint) or getattr(self, "last_rkt_features", None) or {})
+                _t1_save = float(_cur_tok_top1) if _cur_tok_top1 > 0 else (
+                    max(float(_cur_tok_dev or 0.0), min(4.5, float(_cur_tok_top10 or 0.0) / 6.0))
+                    if (_cur_tok_top10 > 0 or _cur_tok_dev > 0) else float(_s2_feats.get("top1_pct", 0.0) or 0.0)
+                )
+                _s2_feats.update({
+                    "top1_pct": _t1_save,
+                    "top10_pct": float(_cur_tok_top10 or 0.0),
+                    "dev_pct": float(_cur_tok_dev or 0.0),
+                    "socials": int(_links_cnt or 0),
+                    "onchain_audited": 1,
+                })
+                if not hasattr(self, "rkt_features_map"):
+                    self.rkt_features_map = {}
+                self.rkt_features_map[mint] = _s2_feats
+                self.last_rkt_features = _s2_feats
+            except Exception:
+                pass
             _final_thr = float(getattr(config, "ROCKET_XGB_FINAL_THRESHOLD", 12.0))
             if is_pump_curve:
                 _final_thr = min(_final_thr, 10.0)
@@ -3313,6 +3493,25 @@ class Analyzer:
                 float(self._last_dev or 0.0),
             )
             print(f"🔎 [ANALYZER-PASS] {symbol} ({mint[:8]}): ML Score {conf:.1f}% [{_pass_sig}], первичный аудит пройден ➔ финальные гейты (FCR/Jupiter/Rug).")
+            try:
+                from shadow_tracker import shadow_tracker
+                shadow_tracker.log_scanned_token(
+                    mint=mint,
+                    symbol=symbol,
+                    chain="solana",
+                    decision="BUY",
+                    reason=_pass_sig,
+                    score=conf,
+                    rkt_score=conf,
+                    price=float(pair_data.get("priceUsd", 0) or 0.0),
+                    liquidity=liq_val,
+                    fdv=fdv_val,
+                    m5_pct=_m5,
+                    source="STAGE2_PASS",
+                    features=getattr(self, "rkt_features_map", {}).get(mint) or getattr(self, "last_rkt_features", None),
+                )
+            except Exception:
+                pass
             return True
 
         is_vip = self.check_hyper_rocket_momentum(pair_data) and getattr(config, "VIP_ENTRIES_ENABLED", False)
@@ -5124,12 +5323,24 @@ class Analyzer:
             "socials": int(_socials)
         }
 
-        # Если доступна новая модель Rocket XGBoost v2, используем её
-        if getattr(self, "rocket_xgb", None) is not None and getattr(config, "ROCKET_XGB_ENABLED", True):
+        # Если доступна V4 3-ML (или резервный Rocket XGBoost), используем её
+        if (getattr(self, "v4_bundle", None) is not None or getattr(self, "rocket_xgb", None) is not None) and getattr(config, "ROCKET_XGB_ENABLED", True):
             try:
-                rkt_df = pd.DataFrame([rkt_features])[FEATURE_COLS]
-                prob = self.rocket_xgb.predict_proba(rkt_df)[0][1]
-                conf = float(prob * 100.0)
+                conf = None
+                if getattr(config, "MEMECOIN_V4_ML_ENABLED", True) and getattr(self, "v4_bundle", None) is not None:
+                    import memecoin_v4_ml as _v4ml_f
+                    _v4_res_f = _v4ml_f.score_v4_3ml(
+                        rkt_features,
+                        max_rug_prob=float(getattr(config, "MEMECOIN_V4_MAX_RUG_PROB", 0.25)),
+                    )
+                    if _v4_res_f is not None:
+                        conf = float(_v4_res_f[0])
+                if conf is None and getattr(self, "rocket_xgb", None) is not None:
+                    rkt_df = pd.DataFrame([rkt_features])[FEATURE_COLS]
+                    prob = self.rocket_xgb.predict_proba(rkt_df)[0][1]
+                    conf = float(prob * 100.0)
+                if conf is None:
+                    raise RuntimeError("No ML model available")
                 threshold = float(getattr(config, "ROCKET_XGB_FINAL_THRESHOLD", getattr(config, "ROCKET_XGB_THRESHOLD", 18.0)))
                 self.last_score = conf
                 is_buy = bool((conf + 0.05) >= threshold)
