@@ -74,10 +74,10 @@ LIQ_LOCKED_BURNED_MIN_PCT = 0.0   # Разрешаем быстрый вход �
 ALLOW_UNLOCKED_LP_POOLS = False           # СТРОГИЙ БЛОК LP lock 0% / burn 0% (защита от рагов TOMÁS, USPR, BALVOTE; Pump.fun и каноничные PumpSwap/Raydium проходят!)
 BLOCK_PERMISSIONLESS_LIQ_FDV_TRAP = True   # Блокировать кастомные ловушки дева
 REQUIRE_SOCIALS_ENABLED = False            # Не требовать соцсети на старте/зрелости (важна только живая ликвидность и импульс)
-MAX_ENTRY_H1_PCT = 180.0       # Было 1500.0: отсекает вертикальный вынос и хаи (фикс Y +944%)
-MAX_ENTRY_H6_PCT = 350.0       # Было 500.0: не входим в отработавшие топы
-MAX_ENTRY_M5_PCT = 175.0        # Потолок m5 +175% (для сырой кривой +165%: отсекает PPV +279% / AFTERGTA6 +205%, пропускает DCTC +132%)
-MAX_ENTRY_M1_PCT = 26.0         # Потолок 1м свечи +26% (пропускает чистый пробой RUNNER +168% m1=+23.1%, отсекает верхушки вроде MAGA m1=+37.5%)
+MAX_ENTRY_H1_PCT = 600.0       # Разрешаем быстрые пробои и первые волны ракет (не душим 3x–10x)
+MAX_ENTRY_H6_PCT = 600.0       # Не отсекаем сильные вторые волны
+MAX_ENTRY_M5_PCT = 450.0       # Пропускает взрывные ракеты уровня NЕIL (m5=+340%) и NOODLE (m5=+417%)
+MAX_ENTRY_M1_PCT = 85.0        # Пропускает резкие 1м пробои вроде DREAM (m1=+61.2%) при живой ликвидности
 # MAX_ENTRY_M5_SPIKE_PCT убран — не блокируем вход по m5, пусть ракеты летят
 REQUIRE_SOCIALS_MIN_AGE_MIN = 9999.0  # Соцсети не обязательны (отключено)
 
@@ -974,7 +974,7 @@ DD_THROTTLE_START_USD = 15.0
 # сырая кривая давала 0 побед / 7 убытков (-340%), раг-рейт 8-14% при 0.5-0.9% ракет;
 # мигрировавшие .pump на PumpSwap (liq >= $7.5k, LP сожжён протоколом) — раг-рейт 3.3% и все реальные ракеты (ANT +231%, CD, CORNER, TESLA).
 SNIPER_ENTRIES_ENABLED = False            # Выключен вход в сырую кривую (WSS subscribeMigration продолжает мгновенно подавать миграции в BirthTracker!)
-ALLOW_UNGRADUATED_PUMPFUN = False         # ТОЛЬКО мигрировавшие DEX-пулы (PumpSwap/Raydium с сожжённым LP) — убираем слив на кривой
+ALLOW_UNGRADUATED_PUMPFUN = True          # Разрешаем кривые Pump.fun (51% всех 2x+ ракет); тонкие пулы <$5k режут CURVE_MIN_LIQ_USD + SWEETSPOT_GATE
 MIN_PUMP_CURVE_MCAP_USD = 2750.0          # Порог кривой $2.75k (используется только если ALLOW_UNGRADUATED_PUMPFUN=True)
 MAX_PUMP_CURVE_MCAP_USD = 25000.0         # Потолок сырой кривой $25k
 MIN_PUMP_CURVE_MCAP_SOL = 38.0            # Нижняя граница зоны кривой
@@ -1135,7 +1135,7 @@ SOLANA_MIN_AGE_MIN = 0.05        # 3 секунды: мгновенный ста
 SOLANA_MAX_AGE_HOURS = 4.0         # До 4 часов
 SOLANA_MAX_AGE_MIN = 240.0         # Потолок 240м: позволяет ловить консолидации и мощные выходы в раннеры
 JEV_MAX_AGE_MIN = 240.0            # В GROK-JEV фокус на пробоях до 240м (4ч)
-JEV_MAX_M1_ENTRY_PCT = 22.0
+JEV_MAX_M1_ENTRY_PCT = 85.0
 
 SCALP_TIMEOUT_MIN = 10.0
 STAGNANT_LOSS_MIN = 15.0
@@ -1185,7 +1185,7 @@ JEV_MAX_DEV_STILL_LOADED = 0.35
 
 JEV_BID_THE_FLUSH_ENABLED = True
 JEV_STOP_UNDER_WICK_ENABLED = True
-JEV_MAX_M1_ENTRY_PCT = 22.0       # Вход в импульс m1: разрешаем до +35% (не блокируем быстрые ракеты)
+JEV_MAX_M1_ENTRY_PCT = 85.0       # Вход в импульс m1: разрешаем до +35% (не блокируем быстрые ракеты)
 JEV_DEFAULT_WICK_STOP_PCT = -0.100
 
 BIRDEYE_API_KEY = os.getenv("BIRDEYE_API_KEY", "")

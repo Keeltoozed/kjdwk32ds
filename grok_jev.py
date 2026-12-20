@@ -1111,7 +1111,7 @@ class GrokJevEngine:
         _is_curve_fl = _c.is_unmigrated_curve_token(_base_addr, pair_data)
         _base_m1_g = float(getattr(_c, "JEV_MAX_M1_ENTRY_PCT", 22.0))
         _max_m1 = max(_base_m1_g, 25.0) if (not _is_curve_fl and b5 >= max(50, int(s5 * 1.35)) and vol5 >= 25000.0 and m5 >= 25.0) else _base_m1_g
-        _cfg_m5 = 165.0 if _is_curve_fl else float(getattr(_c, "MAX_ENTRY_M5_PCT", 175.0))
+        _cfg_m5 = float(getattr(_c, "MAX_ENTRY_M5_PCT", 450.0))
         _is_fresh_climb_fl = (not _is_curve_fl and _age_m <= 5.0 and 0.0 < _fdv_flush <= 55000.0 and _liq_usd >= float(getattr(_c, "MIN_GRADUATED_LIQ_USD", 4800.0)) and vol5 >= 5000.0 and b5 >= max(25, int(s5 * 1.15)) and m5 <= 450.0)
         _is_fresh_grad_fl = (not _is_curve_fl and _age_m <= 5.0 and vol5 >= 20000.0 and _liq_usd >= 12000.0 and b5 >= max(30, int(s5 * 1.15)) and m5 <= 300.0)
         _is_fomo_bypass = (not _is_curve_fl and b5 >= int(s5 * 1.2) and vol5 >= 15000.0 and _liq_usd >= 12000.0 and m5 <= 240.0)
@@ -2605,7 +2605,7 @@ class GrokJevEngine:
         _max_fm1 = float(getattr(_c, "MAX_ENTRY_M1_PCT", 22.0))
         if not _is_f_curve and _fv5_re >= 25000.0 and _fm5 >= 25.0:
             _max_fm1 = max(_max_fm1, 25.0)
-        _max_fm5 = 165.0 if _is_f_curve else (300.0 if (_fv5_re >= 20000.0 and _fliq >= 12000.0) else float(getattr(_c, "MAX_ENTRY_M5_PCT", 175.0)))
+        _max_fm5 = float(getattr(_c, "MAX_ENTRY_M5_PCT", 450.0))
         if _fm1 > _max_fm1:
             print(f"🚫 [FINAL-RECHECK] {symbol} ({address[:8]}): вертикальный спайк m1 {_fm1:+.1f}% > +{_max_fm1:.0f}% (кейс $PICKLES) — отмена покупки хая!")
             return False, f"fills-flush-wait final-recheck m1 spike {_fm1:+.1f}%"

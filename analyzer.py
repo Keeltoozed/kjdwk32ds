@@ -2126,8 +2126,9 @@ class Analyzer:
                     f"curve-wash-overchurn ${_vm5_pre:.0f}>$80k",
                     f"🚫 [CURVE-OVERCHURN] {symbol} ({mint[:8]}): объём на сырой кривой ${_vm5_pre:,.0f} > $80,000 — перегретый wash-флип снайперов!",
                 )
-            _max_c_m5_a = 300.0 if (_m1 >= 2.0 and _s5_pre < 80 and _b5_pre >= max(30, int(_s5_pre * 1.80))) else 165.0
-            if _m5 < 20.0 or _m5 > _max_c_m5_a or _m1 > 22.0:
+            _max_c_m5_a = float(getattr(config, "MAX_ENTRY_M5_PCT", 450.0))
+            _max_c_m1_a = float(getattr(config, "MAX_ENTRY_M1_PCT", 85.0))
+            if _m5 < 15.0 or _m5 > _max_c_m5_a or _m1 > _max_c_m1_a:
                 return self._deny(
                     mint,
                     f"curve-m5-out-of-box m5={_m5:+.0f}% m1={_m1:+.0f}%",
