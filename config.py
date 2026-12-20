@@ -976,10 +976,10 @@ DD_THROTTLE_START_USD = 15.0
 SNIPER_ENTRIES_ENABLED = False            # Выключен вход в сырую кривую (WSS subscribeMigration продолжает мгновенно подавать миграции в BirthTracker!)
 ALLOW_UNGRADUATED_PUMPFUN = True          # Разрешаем кривые Pump.fun (51% всех 2x+ ракет); тонкие пулы <$5k режут CURVE_MIN_LIQ_USD + SWEETSPOT_GATE
 MIN_PUMP_CURVE_MCAP_USD = 2750.0          # Порог кривой $2.75k (используется только если ALLOW_UNGRADUATED_PUMPFUN=True)
-MAX_PUMP_CURVE_MCAP_USD = 25000.0         # Потолок сырой кривой $25k
+MAX_PUMP_CURVE_MCAP_USD = 55000.0         # Потолок сырой кривой $55k (не режем рост кривой при низком курсе SOL)
 MIN_PUMP_CURVE_MCAP_SOL = 38.0            # Нижняя граница зоны кривой
-MAX_PUMP_CURVE_MCAP_SOL = 340.0           # Верхняя граница зоны кривой
-CURVE_MIN_LIQ_USD = 4500.0
+MAX_PUMP_CURVE_MCAP_SOL = 400.0           # Верхняя граница зоны кривой (было 340 -> при SOL ~$60 потолок сжимался до $20.5k)
+CURVE_MIN_LIQ_USD = 2500.0                # Пол ликвидности ТОЛЬКО для кривой Pump.fun (LP-раг невозможен; DEX остаётся >=$5k)
 SHADOW_WATCH_LIMIT = 400                  # Сколько последних записей shadow_tracker перепроверяет за цикл (было 60/150 -> слежение обрывалось через ~6 мин)
 PUMP_MIGRATION_MCAP_SOL = 410.0           # FDV миграции pump.fun
 PUMP_DUMP_FLOOR_SOL = 50.0                # Порог post-mig-dumped (~50 SOL, разрешает быстрые реклеймы)

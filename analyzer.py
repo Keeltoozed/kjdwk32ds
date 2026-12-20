@@ -2624,7 +2624,7 @@ class Analyzer:
             # 🎯 Sweet-Spot Hard Gate (отсекает тонкие/старые/мёртвые пулы; не применяется к Rug-Hunter кандидатам)
             if getattr(config, "SWEETSPOT_GATE_ENABLED", False) and not _is_rh_stage1_cand:
                 _v2l_ss = _vm5_pre / max(liq_val, 1.0)
-                _ss_min_liq = float(getattr(config, "SWEETSPOT_MIN_LIQ_USD", 5000.0))
+                _ss_min_liq = float(getattr(config, "CURVE_MIN_LIQ_USD", 2500.0)) if is_pump_curve else float(getattr(config, "SWEETSPOT_MIN_LIQ_USD", 5000.0))
                 _ss_max_liq = float(getattr(config, "SWEETSPOT_MAX_LIQ_USD", 35000.0))
                 _ss_min_vol5 = float(getattr(config, "SWEETSPOT_MIN_VOL5_USD", 8000.0))
                 _ss_min_buys5 = int(getattr(config, "SWEETSPOT_MIN_BUYS5", 80))
