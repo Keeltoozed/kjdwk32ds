@@ -5,12 +5,13 @@ python-dotenv==1.0.1
 pydantic==2.7.4
 base58==2.1.1
 ddgs
+numpy==1.26.4
 pandas==2.2.2
 streamlit==1.36.0
 websockets==11.0.3
-xgboost
-scikit-learn
-joblib
+xgboost==2.1.4
+scikit-learn==1.6.1
+joblib==1.5.3
 # supabase  # временно отключено (включить при SUPABASE_ENABLED=1)
 telethon
 playwright  # GMGN живой мост (нужен GMGN_ENABLED=True + build: playwright install chromium)
