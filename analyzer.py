@@ -2120,7 +2120,7 @@ class Analyzer:
                     f"curve-low-vol5 ${_vm5_pre:.0f}<${_min_c_vol_a:.0f}",
                     f"🚫 [CURVE-LOW-VOL] {symbol} ({mint[:8]}): объём кривой ${_vm5_pre:,.0f} < ${_min_c_vol_a:,.0f} — вялая кривая.",
                 )
-            if _vm5_pre > 80000.0:
+            if _vm5_pre > 250000.0:
                 return self._deny(
                     mint,
                     f"curve-wash-overchurn ${_vm5_pre:.0f}>$80k",

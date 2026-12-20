@@ -933,11 +933,21 @@ def evaluate_entry_momentum(
         and vol5_usd >= 3000.0
     )
 
+    # 1.2c Вирусный импульс (например, AGI: vol5 $166k, 1,098 покупок, m5 +116%, m1 +16.8%):
+    _is_high_vel_ignition = (
+        vol5_usd >= 20000.0
+        and buys5 >= 80
+        and buys5 >= int(sells5 * 1.05)
+        and m5 >= 15.0
+        and m1 >= -1.0
+    )
+
     if not (
         is_ultra_fresh_launch
         or is_fresh_ignition
         or is_mature_breakout
         or is_curve_wakeup
+        or _is_high_vel_ignition
         or _is_bullish_pullback_dip
         or _is_strong_v_reversal
     ):
@@ -1053,7 +1063,7 @@ SWEETSPOT_MAX_LIQ_USD = 25000.0
 SWEETSPOT_MIN_VOL5_USD = 8000.0
 SWEETSPOT_MIN_BUYS5 = 80
 SWEETSPOT_MIN_VOL_TO_LIQ = 0.50
-SWEETSPOT_MAX_AGE_MIN = 5.0
+SWEETSPOT_MAX_AGE_MIN = 10.0
 
 MEMECOIN_V4_ML_ENABLED = True        # 3-модельный ансамбль V4 (Rocket-50% / Moonshot-2x+ / Anti-Rug, 0 синтетики)
 MEMECOIN_V4_MAX_RUG_PROB = 0.25      # Анти-раг потолок поверх Sweet-Spot (не блокирует NЕIL +579% с p_rug=0.231)

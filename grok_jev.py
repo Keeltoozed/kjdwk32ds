@@ -600,11 +600,12 @@ class GrokJevEngine:
             if b5 < 15 or (s5 > 0 and b5 < int(s5 * 1.30)) or (b5 - s5) < 5:
                 return False, f"early-curve-weak-buyers fdv=${fdv_mc:.0f} {b5}b/{s5}s (need >=15b, net >=+5, b/s >=1.30x)"
             _min_c_vol_g = 800.0 if (age_min <= 2.5 and b5 >= max(15, int(s5 * 2.20))) else 2000.0
-            if vol_m5 < _min_c_vol_g or vol_m5 > 80000.0:
-                return False, f"pump-curve-vol5-out-of-sweet-spot ${vol_m5:,.0f} not in [${_min_c_vol_g/1000:.2f}k, $80.0k]"
-            _max_c_m5_g = 300.0 if (m1 >= 2.0 and s5 < 80 and b5 >= max(30, int(s5 * 1.80))) else 165.0
-            if m5 < 20.0 or m5 > _max_c_m5_g or m1 > 22.0:
-                return False, f"pump-curve-momentum-out-of-box m5={m5:+.1f}% m1={m1:+.1f}% (need +20%..+{_max_c_m5_g:.0f}%)"
+            if vol_m5 < _min_c_vol_g or vol_m5 > 250000.0:
+                return False, f"pump-curve-vol5-out-of-sweet-spot ${vol_m5:,.0f} not in [${_min_c_vol_g/1000:.2f}k, $250.0k]"
+            _max_c_m5_g = float(getattr(_c, "MAX_ENTRY_M5_PCT", 450.0))
+            _max_c_m1_g = float(getattr(_c, "MAX_ENTRY_M1_PCT", 85.0))
+            if m5 < 15.0 or m5 > _max_c_m5_g or m1 > _max_c_m1_g:
+                return False, f"pump-curve-momentum-out-of-box m5={m5:+.1f}% m1={m1:+.1f}% (need +15%..+{_max_c_m5_g:.0f}%, m1<=+{_max_c_m1_g:.0f}%)"
             _is_curve_wakeup_g = (
                 age_min <= 45.0 and m5 >= 20.0 and vol_m5 >= 2000.0 and b5 >= 15 and b5 >= int(s5 * 1.20)
             )
