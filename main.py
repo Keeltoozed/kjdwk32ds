@@ -4442,6 +4442,16 @@ with tab3:
     _sel_name = st.selectbox("Выбери таблицу для просмотра:", list(_preview_options.keys()), key="exp_preview_sel")
     _sel_df = _preview_options.get(_sel_name, pd.DataFrame())
 
+    def _safe_show_df(_d: pd.DataFrame, _hide_idx: bool = False):
+        try:
+            st.dataframe(_d, use_container_width=True, hide_index=_hide_idx)
+        except Exception:
+            try:
+                _html = _d.to_html(index=not _hide_idx, escape=True)
+                st.markdown(f"<div style='overflow-x:auto; max-height:420px; overflow-y:auto;'>{_html}</div>", unsafe_allow_html=True)
+            except Exception as _he:
+                st.warning(f"Не удалось отобразить таблицу (кнопки скачивания CSV/ZIP работают): {_he}")
+
     if _sel_name.startswith("🚫") and not _exp_rejected.empty:
         _m1, _m2, _m3 = st.columns(3)
         _m1.metric("Всего отказов", len(_exp_rejected))
@@ -4453,10 +4463,10 @@ with tab3:
         if "reason" in _exp_rejected.columns:
             _top_reasons = _exp_rejected["reason"].astype(str).value_counts().head(5).reset_index()
             _top_reasons.columns = ["Причина отказа", "Кол-во"]
-            st.dataframe(_top_reasons, use_container_width=True, hide_index=True)
+            _safe_show_df(_top_reasons, _hide_idx=True)
 
     if not _sel_df.empty:
-        st.dataframe(_sel_df.tail(200), use_container_width=True)
+        _safe_show_df(_sel_df.tail(200), _hide_idx=False)
     else:
         st.info("В выбранной таблице пока нет записей.")
 
