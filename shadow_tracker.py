@@ -689,6 +689,7 @@ class ShadowTracker:
                                 "old_ath_pnl": _prev_ath_pnl,
                                 "old_outcome": str(row.get("outcome") or ""),
                                 "reason": str(row.get("reason") or ""),
+                                "entry_liq": float(row.get("liquidity", 0) or 0),
                                 "old_time_to_ath": float(row.get("time_to_ath_min", 0.0) or 0.0),
                                 "check_5m": check_5m,
                                 "check_15m": check_15m,
@@ -755,12 +756,15 @@ class ShadowTracker:
                                 cur_pnl = ((old_ath - p_entry) / p_entry * 100.0)
                             else:
                                 cur_pnl = 0.0
+                            entry_liq = float(upd.get("entry_liq", 0) or 0.0)
+                            is_untradable_dust = (0.0 < entry_liq < 1500.0)
                             is_rocket = bool(
                                 ath_pnl >= 50.0
                                 and not is_lp_rugged
                                 and not is_honeypot
                                 and cur_pnl > -85.0
                                 and not is_hard_scam_blk
+                                and not is_untradable_dust
                             )
 
                             # Категоризация исхода монеты:
@@ -772,6 +776,8 @@ class ShadowTracker:
                                 outcome = f"☠️ LP Rug / Ликва вынута (пик +{ath_pnl:.0f}% -> $0, фильтр спас!)"
                             elif is_hard_scam_blk and ath_pnl >= 50.0:
                                 outcome = f"🛡️ Скам/ловушка отсеяна (фиктивный пик +{ath_pnl:.0f}%, сейчас {cur_pnl:+.0f}%)"
+                            elif is_untradable_dust and ath_pnl >= 50.0:
+                                outcome = f"🪶 Неликвид/пыль (liq ${entry_liq:,.0f}, фиктивный пик +{ath_pnl:.0f}%)"
                             elif ath_pnl >= 50.0 and cur_pnl <= 0.0:
                                 outcome = f"🚀 Ракета +{ath_pnl:.0f}% на {time_to_ath:.0f}м -> Слив в 0 ({cur_pnl:.0f}%)"
                             elif ath_pnl >= 50.0 and cur_pnl > 0.0:

@@ -2002,7 +2002,7 @@ async def scanner_loop(analyzer, tracker):
                                         print(f"🚫 [SCANNER-M1-SPIKE] {actual_symbol} ({mint[:8]}): живой m1 +{_m1_live:.1f}% > +{_max_m1_cfg_live:.1f}% — вершина 1м свечи (кейс MAGA), отмена!")
                                         continue
                                 _fdv_sc_live = float(pair_data.get("fdv", 0) or pair_data.get("marketCap", 0) or 0)
-                                _max_m5_cfg = (300.0 if (_m1_live >= 2.0 and _s5_live < 80 and _b5_live >= max(30, int(_s5_live * 1.80))) else 165.0) if _is_curve_live else float(getattr(config, "MAX_ENTRY_M5_PCT", 175.0))
+                                _max_m5_cfg = float(getattr(config, "MAX_ENTRY_M5_PCT", 450.0))
                                 if _m5_live > _max_m5_cfg:
                                     _b5_sc = int((pair_data.get("txns") or {}).get("m5", {}).get("buys", 0) or 0)
                                     _s5_sc = int((pair_data.get("txns") or {}).get("m5", {}).get("sells", 0) or 0)

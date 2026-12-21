@@ -762,7 +762,7 @@ def evaluate_entry_momentum(
         and liq_usd >= 8500.0
     )
     if is_curve:
-        _max_m5_dyn = 300.0 if _is_active_curve_blast else 165.0
+        _max_m5_dyn = float(globals().get("MAX_ENTRY_M5_PCT", 450.0))
     elif _is_fresh_pump_grad_blast:
         _max_m5_dyn = 600.0
     elif _is_mega_mig_blast or _is_fresh_curve_grad_climb:
@@ -1085,7 +1085,7 @@ STALL_TIMER_SEC = 420.0   # 7 минут на консолидацию до ср
 STALL_MAX_LOSS_PCT = -0.055
 
 # === ПРОДАЖА НА ФЛЕТЕ В ПЛЮС (фиксируем профит даже если монета стоит на месте) ===
-FLAT_PROFIT_ENABLED = True
+FLAT_PROFIT_ENABLED = False
 FLAT_PROFIT_MIN_PNL_PCT = 0.08       # Минимум +8% профита чтобы продать на флете
 FLAT_PROFIT_MIN_HOLD_MIN = 5.0       # Держать минимум 5 минут перед продажей на флете
 FLAT_PROFIT_PEAK_AGE_MIN = 8.0       # Пик был не менее 8 минут назад (нет новых максимумов)
@@ -1144,7 +1144,7 @@ def get_sol_tp_ladder(is_unlocked: bool) -> tuple:
 # === ЗАЩИТА ОТ СНОСА ЛИКВИДНОСТИ И СТАГНАЦИИ ПОСЛЕ ЗАПУСКА ===
 UNLOCKED_STALL_PROFIT_AGE_SEC = 180.0    # 3 минуты без нового пика на +45%+ незалоченном пуле -> плановая фиксация
 UNLOCKED_STALL_MID_AGE_SEC = 180.0       # Синхронизированный таймер стагнации
-UNLOCKED_ENTRY_SCRATCH_SEC = 180.0       # Не режем +0.0% на 35с: даём 3 минуты на отрыв импульса (раги уже режет SL -7.5%)
+UNLOCKED_ENTRY_SCRATCH_SEC = 600.0       # Даём 10 минут на отрыв импульса (не режем флет-паузы ракет перед 3x-30x; раги уже режет SL -22%)
 UNLOCKED_FAST_STOP_PCT = -0.075          # Быстрый стоп-лосс -7.5% (1 тик)
 
 PREFETCH_TTL_SEC = 12

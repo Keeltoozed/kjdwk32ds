@@ -2418,7 +2418,7 @@ class Analyzer:
             and _b5_pre >= max(25, int(_s5_pre * 1.15))
         )
         if _is_curve_pre_a:
-            _max_entry_m5 = 300.0 if (_m1 >= 2.0 and _s5_pre < 80 and _b5_pre >= max(30, int(_s5_pre * 1.80))) else 165.0
+            _max_entry_m5 = float(getattr(config, "MAX_ENTRY_M5_PCT", 450.0))
         elif _is_fresh_curve_climb_a or (_age_min_pre <= 4.0 and _vm5_pre >= 30000.0 and _raw_liq_chk >= 12000.0 and _b5_pre >= max(80, int(_s5_pre * 1.15)) and _m1 >= 2.0):
             _max_entry_m5 = 450.0
         elif _age_min_pre <= 5.0 and _vm5_pre >= 20000.0 and _raw_liq_chk >= 12000.0 and _b5_pre >= max(30, int(_s5_pre * 1.15)):
@@ -2433,7 +2433,7 @@ class Analyzer:
             )
         # Потолок перегретой свечи синхронизирован с evaluate_entry_momentum
         if _m5 > _max_entry_m5:
-            _fresh_grad_m5_cap_a = 165.0 if _is_curve_pre_a else max(_max_entry_m5, 240.0)
+            _fresh_grad_m5_cap_a = max(_max_entry_m5, 240.0)
             _is_strong_buyer_breakout = (not _is_curve_pre_a and _m5 <= _fresh_grad_m5_cap_a and _b5_pre >= int(_s5_pre * 1.3) and _vm5_pre >= 15000.0 and _raw_liq_chk >= 12000.0)
             _is_cooling_pullback = (not _is_curve_pre_a and _m1 <= -0.5 and _m5 <= _fresh_grad_m5_cap_a and _b5_pre >= _s5_pre * 1.1)
             if not (_is_strong_buyer_breakout or _is_cooling_pullback):

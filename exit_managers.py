@@ -47,9 +47,19 @@ class MatureExitManager:
                 if _cur_l > _peak_l:
                     position.peak_liquidity_usd = _cur_l
                     _peak_l = _cur_l
-                # Если ликвидность просела более чем на 45% от пика — мгновенный выход, не ждём стоп-лосс
-                if _peak_l >= 2000.0 and _cur_l <= (_peak_l * 0.55):
-                    return f"🚨 Liq Drain Emergency ({_cur_l:.0f} USD left from ${_peak_l:.0f}, PnL {pnl_pct*100:+.1f}%)"
+                _dex_l = str(_pd_liq.get("dexId") or "").lower()
+                _mint_str_l = str(getattr(position, "mint", "") or "").lower()
+                _is_curve_l = _dex_l in ("pump", "pumpfun", "moonshot", "meteoradbc") or (
+                    _mint_str_l.endswith("pump") and _dex_l in ("", "pump", "pumpfun", "pump-amm", "moonshot", "meteoradbc")
+                )
+                # Если ликвидность просела более чем на 45% от пика (2 тика подряд, только для не-кривых AMM) — мгновенный выход
+                if not _is_curve_l and _peak_l >= 2000.0 and _cur_l <= (_peak_l * 0.55):
+                    _ld_n = int(getattr(position, "_liq_drain_early_n", 0) or 0) + 1
+                    position._liq_drain_early_n = _ld_n
+                    if _ld_n >= 2:
+                        return f"🚨 Liq Drain Emergency ({_cur_l:.0f} USD left from ${_peak_l:.0f}, PnL {pnl_pct*100:+.1f}%)"
+                else:
+                    position._liq_drain_early_n = 0
 
         now_ts = time.time()
         et = getattr(position, 'entry_time', now_ts)
@@ -391,7 +401,7 @@ class MatureExitManager:
         # =========================================================================
         # 6. СТАГНАЦИЯ И МЕРТВЫЙ ИМПУЛЬС (Срез только реально мёртвых позиций без отрыва в рост)
         # =========================================================================
-        if not _is_mb and minutes_held >= 8.0 and max_pnl_pct < 0.10 and _peak_age_min >= 5.0 and pnl_pct <= 0.02:
+        if not _is_mb and minutes_held >= 12.0 and max_pnl_pct < 0.10 and _peak_age_min >= 5.0 and pnl_pct <= 0.02:
             _sign = "+" if pnl_pct >= 0 else ""
             return f"Stalled Momentum Escape ({_sign}{pnl_pct*100:.1f}%, no ATH {_peak_age_min:.1f}m at {minutes_held:.1f}m)"
 
