@@ -2113,7 +2113,7 @@ class Analyzer:
                     f"early-curve-weak-buyers fdv=${_fdv_curve_pre:.0f} {_b5_pre}b/{_s5_pre}s",
                     f"🚫 [CURVE-WEAK-BUYERS] {symbol} ({mint[:8]}): на кривой слабый приток покупателей {_b5_pre}b/{_s5_pre}s (нужно >=15b, net >=+5, b/s >=1.30x).",
                 )
-            _min_c_vol_a = 800.0 if (_age_min_pre <= 2.5 and _b5_pre >= max(15, int(_s5_pre * 2.20))) else 2000.0
+            _min_c_vol_a = 500.0 if (_age_min_pre <= 2.5 and _b5_pre >= max(15, int(_s5_pre * 2.00))) else 1000.0
             if _vm5_pre < _min_c_vol_a:
                 return self._deny(
                     mint,
@@ -2531,7 +2531,7 @@ class Analyzer:
                 import os as _os_v4_chk
                 if getattr(config, "MEMECOIN_V4_ML_ENABLED", True) and _os_v4_chk.path.exists("memecoin_v4_3ml.joblib"):
                     # V4 3-ML работает вместе с жёстким Sweet-Spot + Anti-Rug вето
-                    threshold = min(threshold, 10.0)
+                    threshold = min(threshold, 40.0)
                 else:
                     # Legacy rocket_xgb_v3 была обучена на зрелых DEX-пулах
                     threshold = min(threshold, 10.0)

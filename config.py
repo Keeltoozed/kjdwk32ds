@@ -134,14 +134,14 @@ def get_max_entry_h1_pct(
     if not is_curve and age_min <= 8.0 and 0.0 < float(fdv_usd or 0.0) <= 120000.0 and _flow_ok and liq_usd >= 4500.0:
         return 1600.0
     if age_min <= 15.0:
-        if _flow_ok and liq_usd >= 12000.0:
-            return 500.0
-        return 380.0 if _flow_ok else 250.0
+        if _flow_ok and liq_usd >= 6000.0:
+            return 900.0
+        return 900.0 if _flow_ok else 500.0
     if age_min <= 30.0:
-        return 320.0 if _flow_ok else 220.0
+        return 600.0 if _flow_ok else 350.0
     if age_min <= 60.0:
-        return 280.0 if _flow_ok else 180.0
-    return 240.0 if _flow_ok else 150.0
+        return 450.0 if _flow_ok else 280.0
+    return 350.0 if _flow_ok else 220.0
 
 
 LAUNCHPAD_MINT_SUFFIXES = ("pump", "moon", "bonk", "bags")
@@ -610,7 +610,7 @@ def evaluate_entry_momentum(
 
     # 0.6 ДИНАМИЧЕСКИЙ ПОРОГ ОБОРОТА (мягкий для крупных кап):
     if fdv_usd >= 250000.0:
-        _req_fdv_vol = min(15000.0, max(3000.0, fdv_usd * 0.015))
+        _req_fdv_vol = min(6000.0, max(2000.0, fdv_usd * 0.005))
         if vol5_usd < _req_fdv_vol:
             return False, f"low-fdv-turnover ${vol5_usd:,.0f} < ${_req_fdv_vol:,.0f} on FDV ${fdv_usd:,.0f}"
     if liq_usd >= 15000.0 and age_min >= 20.0 and vel_ratio < 0.10 and vol5_usd < 4000.0:
@@ -1056,22 +1056,29 @@ MOONBAG_MAX_HOLD_MIN = 120.0         # Даём ракетам до 2 часов
 
 PUMP_XGB_ENABLED = False
 RAY_XGB_ENABLED = False
-# === SWEET-SPOT GATE (доказано на бэктесте с реальными таймстемпами: PF 1.58 OOF / 1.38 Chrono OOS) ===
+# === SWEET-SPOT GATE (откалибровано под живой рынок SOL ~$60 + ончейн-аудит Stage-2) ===
 SWEETSPOT_GATE_ENABLED = True
-SWEETSPOT_MIN_LIQ_USD = 5000.0
-SWEETSPOT_MAX_LIQ_USD = 25000.0
-SWEETSPOT_MIN_VOL5_USD = 8000.0
-SWEETSPOT_MIN_BUYS5 = 80
-SWEETSPOT_MIN_VOL_TO_LIQ = 0.50
-SWEETSPOT_MAX_AGE_MIN = 10.0
+SWEETSPOT_MIN_LIQ_USD = 4500.0
+SWEETSPOT_MAX_LIQ_USD = 30000.0
+SWEETSPOT_MIN_VOL5_USD = 1200.0
+SWEETSPOT_MIN_BUYS5 = 35
+SWEETSPOT_MIN_VOL_TO_LIQ = 0.12
+SWEETSPOT_MAX_AGE_MIN = 15.0
+
+# === АВТО-КАЛИБРОВКА ПОД РЫНОК (SOL-индексация + 6ч квантили ракет + авто-дообучение V4/V5 ML) ===
+AUTO_CALIBRATE_ENABLED = True
+AUTO_CALIBRATE_SOL_REF_USD = 60.0
+AUTO_CALIBRATE_INTERVAL_SEC = 1800       # Перекалибровка каждые 30 минут
+AUTO_RETRAIN_INTERVAL_HOURS = 6.0        # Авто-переобучение ML раз в 6 часов при +150 новых закрытых сканах
+AUTO_RETRAIN_MIN_NEW_ROWS = 150
 
 MEMECOIN_V4_ML_ENABLED = True        # 3-модельный ансамбль V4 (Rocket-50% / Moonshot-2x+ / Anti-Rug, 0 синтетики)
 MEMECOIN_V4_MAX_RUG_PROB = 0.25      # Анти-раг потолок поверх Sweet-Spot (не блокирует NЕIL +579% с p_rug=0.231)
 ROCKET_XGB_ENABLED = True
-ROCKET_XGB_STAGE1_THRESHOLD = 10.0   # Нижний порог V4 поверх жесткого Sweet-Spot + Anti-Rug фильтра
-ROCKET_XGB_FINAL_THRESHOLD = 10.0    # Финальный порог V4 после ончейн-аудита
-ROCKET_XGB_THRESHOLD = 10.0
-ROCKET_XGB_UNLOCKED_CUSTOM_MIN = 15.0  # Для высокооборотных незалоченных DEX-раннеров
+ROCKET_XGB_STAGE1_THRESHOLD = 45.0   # V4 фильтр мусора <45%, пропускает все ракеты 70%-97% в Stage-2 аудит
+ROCKET_XGB_FINAL_THRESHOLD = 45.0    # Финальный порог V4 после ончейн-аудита
+ROCKET_XGB_THRESHOLD = 45.0
+ROCKET_XGB_UNLOCKED_CUSTOM_MIN = 50.0  # Для высокооборотных незалоченных DEX-раннеров
 JEV_MAX_AGE_MIN = 240.0              # Пробои и консолидации до 240м (4ч): позволяет ловить мощные вторые волны и раннеры
 
 STALL_TIMER_SEC = 420.0   # 7 минут на консолидацию до среза по стагнации
@@ -1440,7 +1447,7 @@ WALLET_DEV_WALLET_ADDR = ""               # Кошелек дева (запол�
 # 1. Отключаем самостоятельные покупки GROK-JEV в обход пайплайна ROCKET-XGB
 GROK_JEV_STANDALONE_BUY = False          # GROK-JEV работает только как фильтр/бустер поверх ROCKET-XGB
 GROK_JEV_MIN_XGB_SCORE = 4.0             # Минимальный скор ROCKET-XGB для входа по сигналу GROK-JEV (мягкий порог)
-ROCKET_XGB_STAGE1_MIN_SCORE = 10.0      # Калиброванный нижний предел V4 3-ML поверх Sweet-Spot gate
+ROCKET_XGB_STAGE1_MIN_SCORE = 40.0      # Калиброванный нижний предел V4 3-ML поверх Sweet-Spot gate
 
 # 2. Мягкие гейты на вход — не отсекаем свежие ракеты (единые для SCANNER, JUP и GROK-JEV)
 MIN_LIQUIDITY_USD = 2500.0               # Допускает кривые pump.fun от $2.5k

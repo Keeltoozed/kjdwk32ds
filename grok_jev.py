@@ -599,7 +599,7 @@ class GrokJevEngine:
                 return False, f"pump-curve-fdv-out-of-sweet-spot ${fdv_mc:,.0f} not in [${_min_c_g/1000:.1f}k, ${_max_c_g/1000:.1f}k]"
             if b5 < 15 or (s5 > 0 and b5 < int(s5 * 1.30)) or (b5 - s5) < 5:
                 return False, f"early-curve-weak-buyers fdv=${fdv_mc:.0f} {b5}b/{s5}s (need >=15b, net >=+5, b/s >=1.30x)"
-            _min_c_vol_g = 800.0 if (age_min <= 2.5 and b5 >= max(15, int(s5 * 2.20))) else 2000.0
+            _min_c_vol_g = 500.0 if (age_min <= 2.5 and b5 >= max(15, int(s5 * 2.00))) else 1000.0
             if vol_m5 < _min_c_vol_g or vol_m5 > 250000.0:
                 return False, f"pump-curve-vol5-out-of-sweet-spot ${vol_m5:,.0f} not in [${_min_c_vol_g/1000:.2f}k, $250.0k]"
             _max_c_m5_g = float(getattr(_c, "MAX_ENTRY_M5_PCT", 450.0))

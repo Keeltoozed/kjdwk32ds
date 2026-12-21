@@ -3749,6 +3749,7 @@ async def async_main():
         _supervised(lambda: shadow_tracker.price_watcher_loop(), "shadow_tracker"),
         _supervised(lambda: rugpull_feeder_loop(), "rugpull_feeder_loop"),
         _supervised(lambda: sol_price_updater(), "sol_price_updater"),
+        _supervised(lambda: __import__("auto_calibrator").auto_calibrator_loop(analyzer, tracker), "auto_calibrator"),
     ]
     if not getattr(config, "SOLANA_ONLY", True):
         _core_loops.extend([
@@ -4356,12 +4357,28 @@ with tab3:
         "trade_journal.db",
         getattr(config, "PAPER_PORTFOLIO_FILE", "portfolio.json"),
         "trades_log.jsonl",
+        "auto_calibration.json",
         "smart_wallets_db.json",
         "smart_wallets.txt",
         "bad_creators.json",
         "banned_whales.json",
         "scanned_tokens.json",
     ]
+
+    try:
+        if os.path.exists("auto_calibration.json"):
+            with open("auto_calibration.json", "r", encoding="utf-8") as _f_ac:
+                _ac_state = json.load(_f_ac) or {}
+            _ac_p = _ac_state.get("active_params") or {}
+            with st.expander("🧠 Авто-калибровка (AutoCalibrator) — текущие пороги", expanded=True):
+                _c1, _c2, _c3, _c4 = st.columns(4)
+                _c1.metric("SOL / Масштаб", f"${float(_ac_state.get('sol_price_usd') or 0):.1f} ({float(_ac_state.get('sol_scale') or 1):.2f}x)")
+                _c2.metric("Режим", str(_ac_state.get("regime") or "NORMAL"))
+                _c3.metric("Мин. Vol5 / Buys5", f"${float(_ac_p.get('SWEETSPOT_MIN_VOL5_USD') or 0):,.0f} / {int(_ac_p.get('SWEETSPOT_MIN_BUYS5') or 0)}")
+                _c4.metric("Ликва / V4 порог", f"${float(_ac_p.get('SWEETSPOT_MIN_LIQ_USD') or 0)/1000:.1f}k–${float(_ac_p.get('SWEETSPOT_MAX_LIQ_USD') or 0)/1000:.0f}k / {float(_ac_p.get('ROCKET_XGB_STAGE1_THRESHOLD') or 0):.0f}%")
+                st.caption(f"Обновлено: {_ac_state.get('updated_at', '—')} · {_ac_state.get('reason', '')}")
+    except Exception:
+        pass
 
     _ts_zip = _dt_exp.utcnow().strftime("%Y%m%d_%H%M")
     try:
