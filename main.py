@@ -1619,6 +1619,8 @@ async def scanner_loop(analyzer, tracker):
                         break
                 _launch_n = len(_launch)
                 _scan_conc = int(getattr(config, "SCAN_CONCURRENCY", 8))
+                if not getattr(config, "HELIUS_API_KEY", ""):
+                    _scan_conc = min(_scan_conc, 8)
                 if _launch and _scan_conc > 1:
                     _scan_win = ScanWindow(analyzer, _launch, _scan_conc)
 
@@ -2414,6 +2416,7 @@ async def scanner_loop(analyzer, tracker):
                                                 print(f"🎯 [SCANNER-RH-WALLET-PASS] {actual_symbol} ({mint[:8]}): {_rw_why} — контракт чист, ведём в режиме RUG-HUNTER с лайв-монитором.")
                                             else:
                                                 print(f"🚫 [SCANNER PRE-FLIGHT RUG-WALLET] {actual_symbol} ({mint[:8]}): {_rw_why} — вход заблокирован аудитом кошельков!")
+                                                processed_mints[mint] = time.time() + 300.0
                                                 continue
 
                                     # PRE-FLIGHT FIRST-CANDLE RUG GUARD
@@ -2424,15 +2427,18 @@ async def scanner_loop(analyzer, tracker):
                                         _fcr_compact = compact_summary(_r_fcr)
                                         if _r_fcr.get("verdict") == "BLOCK":
                                             print(f"🚫 [SCANNER PRE-FLIGHT FCR] {actual_symbol} ({mint[:8]}): {_r_fcr.get('report', '')} — вход заблокирован первоочередно по мгновенному рагу!")
+                                            processed_mints[mint] = time.time() + 300.0
                                             continue
                                         _pro_fcr_ok, _pro_fcr_why = check_pro_fcr_gate(_fcr_compact, age_min=_age_sc_pre, is_rug_hunter=_is_rh_sc_pf)
                                         if not _pro_fcr_ok:
                                             print(f"🚫 [SCANNER PRO-FCR-GATE] {actual_symbol} ({mint[:8]}): {_pro_fcr_why} — отсеян бандл/китовый слив!")
+                                            processed_mints[mint] = time.time() + 300.0
                                             continue
                                         _fcr_score_sc = float((_fcr_compact or {}).get("fcr_score", 0.0) or _r_fcr.get("score", 0.0) or 0.0)
                                         _fcr_rsn_sc = str((_fcr_compact or {}).get("fcr_reasons", "") or "").lower()
                                         if _is_curve_live and "дистрибуция" in _fcr_rsn_sc:
                                             print(f"🚫 [SCANNER FCR-CURVE-DIST] {actual_symbol} ({mint[:8]}): дистрибуция на сырой кривой (кейсы AFTERGTA6/PPV) — отмена входа!")
+                                            processed_mints[mint] = time.time() + 300.0
                                             continue
                                         if _r_fcr.get("verdict") == "WARN":
                                             _fcr_w_n = int((_fcr_compact or {}).get("fcr_cluster_wallets", 0) or 0)
@@ -2440,18 +2446,22 @@ async def scanner_loop(analyzer, tracker):
                                             _fcr_h1 = float((pair_data.get("priceChange") or {}).get("h1", 0) or 0)
                                             if _fcr_score_sc >= 0.55:
                                                 print(f"🚫 [SCANNER FCR-HIGH-SCORE] {actual_symbol} ({mint[:8]}): FCR score {_fcr_score_sc:.2f} >= 0.55 (кейс BNC 0.721) — отмена входа!")
+                                                processed_mints[mint] = time.time() + 300.0
                                                 continue
                                             if _fcr_h1 < -15.0:
                                                 print(f"🚫 [SCANNER FCR-RED-H1] {actual_symbol} ({mint[:8]}): FCR WARN на падающем часовом тренде h1 {_fcr_h1:+.1f}% (кейсы DACI/CASHPARROT) — отмена входа!")
+                                                processed_mints[mint] = time.time() + 300.0
                                                 continue
                                             _is_dist_fcr_sc = config.is_distributed_safe_runner(
                                                 liq_usd, _age_m, _vol5_live, _b5_live, _s5_live, is_lp_safe=True
                                             )
                                             if _fcr_w_n >= 5 and not _is_dist_fcr_sc and not _is_rh_sc_pf:
                                                 print(f"🚫 [SCANNER FCR-FARM-BLOCK] {actual_symbol} ({mint[:8]}): ферма из {_fcr_w_n} кошельков одного источника (кейс GTA6 -14%) — отмена входа!")
+                                                processed_mints[mint] = time.time() + 300.0
                                                 continue
                                             if _fcr_w_n >= 3 and _fcr_m5 > 120.0 and not _is_dist_fcr_sc and not _is_rh_sc_pf:
                                                 print(f"🚫 [SCANNER FCR-INSIDER-BLOCK] {actual_symbol} ({mint[:8]}): инсайдерская сеть {_fcr_w_n} кошельков на свече m5 {_fcr_m5:+.1f}% — отмена входа (кейс CHUD -50%)!")
+                                                processed_mints[mint] = time.time() + 300.0
                                                 continue
                                             print(f"⚠️ [SCANNER PRE-FLIGHT FCR] {actual_symbol} ({mint[:8]}): {_r_fcr.get('report', '')}")
                                         _fcr_feat = dict(_fcr_compact or {})

@@ -71,8 +71,8 @@ class CopyTrader:
         self.wallets = self.load_wallets()
         import os as _os, config as _cfg
         self.HELIUS_API_KEY = _os.getenv("HELIUS_API_KEY") or getattr(_cfg, "HELIUS_API_KEY", "")
-        self.rpc_url = f"https://mainnet.helius-rpc.com/?api-key={self.HELIUS_API_KEY}" if self.HELIUS_API_KEY else "https://api.mainnet-beta.solana.com"
-        self.wss_url = f"wss://mainnet.helius-rpc.com/?api-key={self.HELIUS_API_KEY}" if self.HELIUS_API_KEY else "wss://api.mainnet-beta.solana.com"
+        self.rpc_url = f"https://mainnet.helius-rpc.com/?api-key={self.HELIUS_API_KEY}" if self.HELIUS_API_KEY else "https://solana-rpc.publicnode.com"
+        self.wss_url = f"wss://mainnet.helius-rpc.com/?api-key={self.HELIUS_API_KEY}" if self.HELIUS_API_KEY else "wss://solana-rpc.publicnode.com"
         self.processed_sigs = set()
         self._req_wallet = {}   # id запроса подписки -> кошелёк
         self._sub_wallet = {}   # id подписки -> кошелёк

@@ -44,7 +44,7 @@ async def _rpc(client: AsyncClient, method: str, *args, **kwargs):
         print(f"⚠️ [RUG-AUDIT] Primary RPC {method} error: {type(e).__name__}: {e}")
 
     # Фоллбэк на публичный узел если основной RPC (Helius) вернул 429 или упал
-    fallback_client = AsyncClient("https://api.mainnet-beta.solana.com")
+    fallback_client = AsyncClient("https://solana-rpc.publicnode.com")
     try:
         fn_fb = getattr(fallback_client, method)
         resp_fb = await asyncio.wait_for(fn_fb(*args, **kwargs), timeout=4.0)
@@ -215,12 +215,15 @@ async def check_dev_and_holders(client: AsyncClient, mint: str) -> dict:
         if need_ata_resolve:
             try:
                 from http_client import fetch_json
-                rpc_urls = [
-                    getattr(config, "HELIUS_RPC_URL", ""),
-                    getattr(config, "QUICKNODE_RPC", ""),
-                    getattr(client, "_provider", None) and getattr(client._provider, "endpoint_uri", ""),
-                    "https://api.mainnet-beta.solana.com",
-                ]
+                rpc_urls = list(dict.fromkeys(
+                    str(u) for u in [
+                        getattr(config, "HELIUS_RPC_URL", ""),
+                        getattr(config, "QUICKNODE_RPC", ""),
+                        getattr(client, "_provider", None) and getattr(client._provider, "endpoint_uri", ""),
+                        "https://solana-rpc.publicnode.com",
+                        "https://api.mainnet-beta.solana.com",
+                    ] if u and str(u).startswith("http")
+                ))
                 payload = {
                     "jsonrpc": "2.0",
                     "id": 1,

@@ -1029,8 +1029,8 @@ def _solana_rpc_endpoints() -> list:
     if helius and ("api-key" not in helius or getattr(config, "HELIUS_API_KEY", "")):
         raw.append(helius)
     raw.extend([
-        "https://api.mainnet-beta.solana.com",
         "https://solana-rpc.publicnode.com",
+        "https://api.mainnet-beta.solana.com",
     ])
     return list(dict.fromkeys(u for u in raw if u))
 

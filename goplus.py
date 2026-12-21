@@ -450,9 +450,8 @@ async def check_token(address: str, chain: str, force_refresh: bool = False, pai
 
 
 SOLANA_RPC_URLS = [
-    "https://api.mainnet-beta.solana.com",
-    "https://rpc.ankr.com/solana",
     "https://solana-rpc.publicnode.com",
+    "https://api.mainnet-beta.solana.com",
 ]
 _HELIUS_429_UNTIL: float = 0.0
 _RPC_BACKOFF_UNTIL: dict = {}  # rpc_url -> unix_ts
@@ -480,14 +479,15 @@ def _get_solana_rpcs() -> list:
     if custom_rpc and custom_rpc.startswith("http"):
         if ("helius" not in custom_rpc.lower() or now >= _HELIUS_429_UNTIL) and now >= _RPC_BACKOFF_UNTIL.get(custom_rpc, 0.0):
             out.append(custom_rpc)
+    helius_key = (_os.getenv("HELIUS_API_KEY") or getattr(config, "HELIUS_API_KEY", "") or "").strip()
+    if helius_key and now >= _HELIUS_429_UNTIL:
+        h_rpc = (_os.getenv("HELIUS_RPC_URL") or getattr(config, "HELIUS_RPC_URL", "") or "").strip()
+        if h_rpc and h_rpc.startswith("http") and h_rpc not in out and now >= _RPC_BACKOFF_UNTIL.get(h_rpc, 0.0):
+            out.append(h_rpc)
     for u in SOLANA_RPC_URLS:
         if u not in out and now >= _RPC_BACKOFF_UNTIL.get(u, 0.0):
             out.append(u)
-    if now >= _HELIUS_429_UNTIL:
-        h_rpc = (_os.getenv("HELIUS_RPC_URL") or getattr(config, "HELIUS_RPC_URL", "") or "").strip()
-        if h_rpc and h_rpc.startswith("http") and h_rpc not in out:
-            out.append(h_rpc)
-    return out or ["https://api.mainnet-beta.solana.com"]
+    return out or ["https://solana-rpc.publicnode.com"]
 
 
 async def check_onchain_solana_security(mint: str) -> tuple:

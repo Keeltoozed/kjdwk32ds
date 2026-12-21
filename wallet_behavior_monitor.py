@@ -45,7 +45,7 @@ async def _rpc(client: AsyncClient, method: str, *args, **kwargs):
     except Exception as e:
         # Фоллбэк на публичный узел при ошибке/лимите Helius
         try:
-            fb_client = AsyncClient("https://api.mainnet-beta.solana.com")
+            fb_client = AsyncClient("https://solana-rpc.publicnode.com")
             fn_fb = getattr(fb_client, method)
             resp_fb = await asyncio.wait_for(fn_fb(*args, **kwargs), timeout=4.0)
             await fb_client.close()
