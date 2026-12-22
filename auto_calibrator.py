@@ -111,13 +111,13 @@ def _get_sol_scale(sol_px: Optional[float] = None) -> Tuple[float, float]:
 
 def _bounds_for_scale(sol_scale: float) -> Dict[str, Tuple[float, float]]:
     return {
-        "SWEETSPOT_MIN_VOL5_USD": (800.0 * sol_scale, 6000.0 * sol_scale),
-        "SWEETSPOT_MIN_BUYS5": (25.0, 80.0),
-        "SWEETSPOT_MIN_LIQ_USD": (3000.0 * sol_scale, 8000.0 * sol_scale),
-        "SWEETSPOT_MAX_LIQ_USD": (22000.0 * sol_scale, 55000.0 * sol_scale),
-        "SWEETSPOT_MIN_VOL_TO_LIQ": (0.08, 0.35),
-        "CURVE_MIN_LIQ_USD": (1800.0 * sol_scale, 5000.0 * sol_scale),
-        "ROCKET_XGB_STAGE1_THRESHOLD": (30.0, 65.0),
+        "SWEETSPOT_MIN_VOL5_USD": (600.0 * sol_scale, 3500.0 * sol_scale),
+        "SWEETSPOT_MIN_BUYS5": (15.0, 45.0),
+        "SWEETSPOT_MIN_LIQ_USD": (2800.0 * sol_scale, 5500.0 * sol_scale),
+        "SWEETSPOT_MAX_LIQ_USD": (25000.0 * sol_scale, 60000.0 * sol_scale),
+        "SWEETSPOT_MIN_VOL_TO_LIQ": (0.08, 0.25),
+        "CURVE_MIN_LIQ_USD": (1500.0 * sol_scale, 3200.0 * sol_scale),
+        "ROCKET_XGB_STAGE1_THRESHOLD": (28.0, 55.0),
     }
 
 
@@ -216,7 +216,18 @@ def _load_recent_completed_rows(
                     pk = _safe_float(pk_raw, 0.0)
                     cur = _safe_float(cur_raw, 0.0)
                     out_s = str(out_raw or "")
-                    is_rug = bool(cur <= -80.0 or ("LP Rug" in out_s) or ("Ликва вынута" in out_s) or ("раг" in out_s.lower()))
+                    _out_low = out_s.lower()
+                    _rsn_low = str(reason or "").lower()
+                    is_scam_or_dust = bool(
+                        ("🛡️" in out_s) or ("скам" in _out_low) or ("ловушка" in _out_low)
+                        or ("ханипот" in _out_low) or ("неликвид" in _out_low) or ("нет цены" in _out_low)
+                        or (0.0 < liq < 1500.0)
+                        or any(t in _rsn_low for t in (
+                            "pumpswap-trap", "pumpswap-scam", "mimic", "bad-creator", "fcr",
+                            "sybil", "honeypot", "unlocked", "meteora-unlocked", "copycat", "wash-bot"
+                        ))
+                    )
+                    is_rug = bool(cur <= -80.0 or ("LP Rug" in out_s) or ("Ликва вынута" in out_s) or ("раг" in _out_low))
                     rec = {
                         "mint": m,
                         "symbol": str(sym or ""),
@@ -229,6 +240,7 @@ def _load_recent_completed_rows(
                         "peak_pnl": pk,
                         "current_pnl": cur,
                         "is_rug": is_rug,
+                        "is_scam_or_dust": is_scam_or_dust,
                     }
                     prev = by_mint.get(m)
                     if prev is None or (rec["peak_pnl"] > prev["peak_pnl"]) or (rec["ts_sec"] > prev["ts_sec"]):
@@ -336,15 +348,22 @@ def run_calibration_cycle(
 
     # Уровень 2: анализ последних 6 часов живых завершённых сканов
     rows = _load_recent_completed_rows(db_path=db_path, window_hours=window_hours, now_ts=now)
+    entries_2h, closed_recent, rug_rate = _extract_tracker_stats(tracker, now_ts=now)
     winners = [
         r for r in rows
-        if r["peak_pnl"] >= 80.0 and not r["is_rug"] and r["volume_m5"] > 0 and r["buys_m5"] > 0 and r["liquidity"] > 0
+        if r["peak_pnl"] >= 80.0
+        and not r["is_rug"]
+        and not r.get("is_scam_or_dust", False)
+        and r["liquidity"] >= 1500.0
+        and r["volume_m5"] > 0
+        and r["buys_m5"] > 0
     ]
     missed_clean_2x = [
         r for r in rows
         if r["peak_pnl"] >= 100.0
         and not r["is_rug"]
-        and any(tag in r["reason"].lower() for tag in ("sweetspot", "rocket-xgb"))
+        and not r.get("is_scam_or_dust", False)
+        and any(tag in r["reason"].lower() for tag in ("sweetspot", "rocket-xgb", "curve-"))
     ]
 
     if len(winners) >= 5:
@@ -360,16 +379,30 @@ def run_calibration_cycle(
         tgt_v2l = float(np.percentile(v2l_arr, 20)) if len(v2l_arr) >= 3 else new_params["SWEETSPOT_MIN_VOL_TO_LIQ"]
 
         alpha = 0.35
-        new_params["SWEETSPOT_MIN_VOL5_USD"] = _clamp(_ema(new_params["SWEETSPOT_MIN_VOL5_USD"], tgt_vol5, alpha), *bounds["SWEETSPOT_MIN_VOL5_USD"])
-        new_params["SWEETSPOT_MIN_BUYS5"] = _clamp(_ema(new_params["SWEETSPOT_MIN_BUYS5"], tgt_buys5, alpha), *bounds["SWEETSPOT_MIN_BUYS5"])
-        new_params["SWEETSPOT_MIN_LIQ_USD"] = _clamp(_ema(new_params["SWEETSPOT_MIN_LIQ_USD"], tgt_liq_min, alpha), *bounds["SWEETSPOT_MIN_LIQ_USD"])
-        new_params["SWEETSPOT_MAX_LIQ_USD"] = _clamp(_ema(new_params["SWEETSPOT_MAX_LIQ_USD"], tgt_liq_max, alpha), *bounds["SWEETSPOT_MAX_LIQ_USD"])
-        new_params["SWEETSPOT_MIN_VOL_TO_LIQ"] = _clamp(_ema(new_params["SWEETSPOT_MIN_VOL_TO_LIQ"], tgt_v2l, alpha), *bounds["SWEETSPOT_MIN_VOL_TO_LIQ"])
-        new_params["CURVE_MIN_LIQ_USD"] = _clamp(_ema(new_params["CURVE_MIN_LIQ_USD"], tgt_liq_min * 0.55, alpha), *bounds["CURVE_MIN_LIQ_USD"])
+        ema_vol5 = _ema(new_params["SWEETSPOT_MIN_VOL5_USD"], tgt_vol5, alpha)
+        ema_buys5 = _ema(new_params["SWEETSPOT_MIN_BUYS5"], tgt_buys5, alpha)
+        ema_liq_min = _ema(new_params["SWEETSPOT_MIN_LIQ_USD"], tgt_liq_min, alpha)
+        ema_liq_max = _ema(new_params["SWEETSPOT_MAX_LIQ_USD"], tgt_liq_max, alpha)
+        ema_v2l = _ema(new_params["SWEETSPOT_MIN_VOL_TO_LIQ"], tgt_v2l, alpha)
+        ema_curve_min = _ema(new_params["CURVE_MIN_LIQ_USD"], tgt_liq_min * 0.55, alpha)
+
+        # Во время засухи (0 входов за 2ч) EMA может только ослаблять нижние пороги, никогда не закручивать!
+        if entries_2h == 0:
+            ema_vol5 = min(new_params["SWEETSPOT_MIN_VOL5_USD"], ema_vol5)
+            ema_buys5 = min(new_params["SWEETSPOT_MIN_BUYS5"], ema_buys5)
+            ema_liq_min = min(new_params["SWEETSPOT_MIN_LIQ_USD"], ema_liq_min)
+            ema_v2l = min(new_params["SWEETSPOT_MIN_VOL_TO_LIQ"], ema_v2l)
+            ema_curve_min = min(new_params["CURVE_MIN_LIQ_USD"], ema_curve_min)
+
+        new_params["SWEETSPOT_MIN_VOL5_USD"] = _clamp(ema_vol5, *bounds["SWEETSPOT_MIN_VOL5_USD"])
+        new_params["SWEETSPOT_MIN_BUYS5"] = _clamp(ema_buys5, *bounds["SWEETSPOT_MIN_BUYS5"])
+        new_params["SWEETSPOT_MIN_LIQ_USD"] = _clamp(ema_liq_min, *bounds["SWEETSPOT_MIN_LIQ_USD"])
+        new_params["SWEETSPOT_MAX_LIQ_USD"] = _clamp(ema_liq_max, *bounds["SWEETSPOT_MAX_LIQ_USD"])
+        new_params["SWEETSPOT_MIN_VOL_TO_LIQ"] = _clamp(ema_v2l, *bounds["SWEETSPOT_MIN_VOL_TO_LIQ"])
+        new_params["CURVE_MIN_LIQ_USD"] = _clamp(ema_curve_min, *bounds["CURVE_MIN_LIQ_USD"])
         reasons.append(f"EMA квантили по {len(winners)} ракетам")
 
     # Защита от всплеска рагов vs выход из засухи
-    entries_2h, closed_recent, rug_rate = _extract_tracker_stats(tracker, now_ts=now)
     regime = "NORMAL"
     if closed_recent >= 5 and rug_rate >= 0.30:
         regime = "RUG_DEFENSE"
@@ -377,12 +410,14 @@ def run_calibration_cycle(
         new_params["SWEETSPOT_MIN_VOL5_USD"] = _clamp(new_params["SWEETSPOT_MIN_VOL5_USD"] * 1.15, *bounds["SWEETSPOT_MIN_VOL5_USD"])
         new_params["SWEETSPOT_MIN_BUYS5"] = _clamp(new_params["SWEETSPOT_MIN_BUYS5"] + 5.0, *bounds["SWEETSPOT_MIN_BUYS5"])
         reasons.append(f"Защита от рагов ({rug_rate*100:.0f}% из {closed_recent}) -> +5% V4")
-    elif entries_2h == 0 and len(missed_clean_2x) >= 3:
+    elif entries_2h == 0 and (len(missed_clean_2x) >= 2 or len(rows) >= 120):
         regime = "DROUGHT_RELAX"
         new_params["ROCKET_XGB_STAGE1_THRESHOLD"] = _clamp(new_params["ROCKET_XGB_STAGE1_THRESHOLD"] - 5.0, *bounds["ROCKET_XGB_STAGE1_THRESHOLD"])
         new_params["SWEETSPOT_MIN_VOL5_USD"] = _clamp(new_params["SWEETSPOT_MIN_VOL5_USD"] * 0.85, *bounds["SWEETSPOT_MIN_VOL5_USD"])
-        new_params["SWEETSPOT_MIN_BUYS5"] = _clamp(new_params["SWEETSPOT_MIN_BUYS5"] - 5.0, *bounds["SWEETSPOT_MIN_BUYS5"])
-        reasons.append(f"Засуха (0 входов/2ч, упущено {len(missed_clean_2x)} ракет 2x+) -> -5% V4")
+        new_params["SWEETSPOT_MIN_BUYS5"] = _clamp(new_params["SWEETSPOT_MIN_BUYS5"] - 4.0, *bounds["SWEETSPOT_MIN_BUYS5"])
+        new_params["SWEETSPOT_MIN_LIQ_USD"] = _clamp(new_params["SWEETSPOT_MIN_LIQ_USD"] * 0.90, *bounds["SWEETSPOT_MIN_LIQ_USD"])
+        new_params["CURVE_MIN_LIQ_USD"] = _clamp(new_params["CURVE_MIN_LIQ_USD"] * 0.90, *bounds["CURVE_MIN_LIQ_USD"])
+        reasons.append(f"Засуха (0 входов/2ч, сканов {len(rows)}, упущено {len(missed_clean_2x)} ракет 2x+) -> -5% V4")
 
     # Гарантируем liq_min < liq_max
     if new_params["SWEETSPOT_MAX_LIQ_USD"] < new_params["SWEETSPOT_MIN_LIQ_USD"] + 10000.0:

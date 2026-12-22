@@ -670,7 +670,13 @@ def evaluate_entry_momentum(
         (age_min <= 3.5 and (buys5 >= max(8, int(sells5 * 1.05)) or sells5 == 0) and vol5_usd >= 600.0)
         or (not is_curve and liq_usd >= 7500.0 and vol5_usd >= 5000.0 and buys5 >= max(45, int(sells5 * 1.30)) and m1 >= 5.0)
     )
-    _m5_min_req = 1.5 if _is_early_m5_runner else (3.0 if (_is_high_conviction_accum or _is_strong_buyer_surge) else (3.5 if _is_fresh_mig_early_launch else (5.0 if _is_clean_grad_flow else (6.0 if (_is_heavy_vol_launch or _is_rh_early_seed_flow) else 8.0))))
+    _is_clean_curve_flow = (
+        is_curve
+        and vol5_usd >= 1000.0
+        and buys5 >= max(15, int(sells5 * 1.25))
+        and m1 >= -1.0
+    )
+    _m5_min_req = 1.5 if _is_early_m5_runner else (3.0 if (_is_high_conviction_accum or _is_strong_buyer_surge) else (3.5 if _is_fresh_mig_early_launch else (5.0 if (_is_clean_grad_flow or _is_clean_curve_flow) else (6.0 if (_is_heavy_vol_launch or _is_rh_early_seed_flow) else 8.0))))
     _is_bullish_pullback_dip = (
         -18.0 <= m5 < _m5_min_req
         and h1 >= 15.0
@@ -927,10 +933,10 @@ def evaluate_entry_momentum(
     is_curve_wakeup = (
         is_curve
         and age_min <= 45.0
-        and m5 >= 20.0
+        and m5 >= 7.0
         and m1 >= 0.0
-        and buys5 >= max(25, int(sells5 * 1.80))
-        and vol5_usd >= 3000.0
+        and buys5 >= max(12, int(sells5 * 1.20))
+        and vol5_usd >= 1500.0
     )
 
     # 1.2c Вирусный импульс (например, AGI: vol5 $166k, 1,098 покупок, m5 +116%, m1 +16.8%):
@@ -989,7 +995,7 @@ MIN_PUMP_CURVE_MCAP_USD = 2750.0          # Порог кривой $2.75k (ис
 MAX_PUMP_CURVE_MCAP_USD = 55000.0         # Потолок сырой кривой $55k (не режем рост кривой при низком курсе SOL)
 MIN_PUMP_CURVE_MCAP_SOL = 38.0            # Нижняя граница зоны кривой
 MAX_PUMP_CURVE_MCAP_SOL = 400.0           # Верхняя граница зоны кривой (было 340 -> при SOL ~$60 потолок сжимался до $20.5k)
-CURVE_MIN_LIQ_USD = 2500.0                # Пол ликвидности ТОЛЬКО для кривой Pump.fun (LP-раг невозможен; DEX остаётся >=$5k)
+CURVE_MIN_LIQ_USD = 2200.0                # Пол ликвидности ТОЛЬКО для кривой Pump.fun (LP-раг невозможен; DEX остаётся >=$4k)
 SHADOW_WATCH_LIMIT = 400                  # Сколько последних записей shadow_tracker перепроверяет за цикл (было 60/150 -> слежение обрывалось через ~6 мин)
 PUMP_MIGRATION_MCAP_SOL = 410.0           # FDV миграции pump.fun
 PUMP_DUMP_FLOOR_SOL = 50.0                # Порог post-mig-dumped (~50 SOL, разрешает быстрые реклеймы)
@@ -1058,12 +1064,12 @@ PUMP_XGB_ENABLED = False
 RAY_XGB_ENABLED = False
 # === SWEET-SPOT GATE (откалибровано под живой рынок SOL ~$60 + ончейн-аудит Stage-2) ===
 SWEETSPOT_GATE_ENABLED = True
-SWEETSPOT_MIN_LIQ_USD = 4500.0
-SWEETSPOT_MAX_LIQ_USD = 30000.0
-SWEETSPOT_MIN_VOL5_USD = 1200.0
-SWEETSPOT_MIN_BUYS5 = 35
-SWEETSPOT_MIN_VOL_TO_LIQ = 0.12
-SWEETSPOT_MAX_AGE_MIN = 15.0
+SWEETSPOT_MIN_LIQ_USD = 4000.0
+SWEETSPOT_MAX_LIQ_USD = 35000.0
+SWEETSPOT_MIN_VOL5_USD = 1000.0
+SWEETSPOT_MIN_BUYS5 = 25
+SWEETSPOT_MIN_VOL_TO_LIQ = 0.10
+SWEETSPOT_MAX_AGE_MIN = 20.0
 
 # === АВТО-КАЛИБРОВКА ПОД РЫНОК (SOL-индексация + 6ч квантили ракет + авто-дообучение V4/V5 ML) ===
 AUTO_CALIBRATE_ENABLED = True
@@ -1075,9 +1081,9 @@ AUTO_RETRAIN_MIN_NEW_ROWS = 150
 MEMECOIN_V4_ML_ENABLED = True        # 3-модельный ансамбль V4 (Rocket-50% / Moonshot-2x+ / Anti-Rug, 0 синтетики)
 MEMECOIN_V4_MAX_RUG_PROB = 0.25      # Анти-раг потолок поверх Sweet-Spot (не блокирует NЕIL +579% с p_rug=0.231)
 ROCKET_XGB_ENABLED = True
-ROCKET_XGB_STAGE1_THRESHOLD = 45.0   # V4 фильтр мусора <45%, пропускает все ракеты 70%-97% в Stage-2 аудит
-ROCKET_XGB_FINAL_THRESHOLD = 45.0    # Финальный порог V4 после ончейн-аудита
-ROCKET_XGB_THRESHOLD = 45.0
+ROCKET_XGB_STAGE1_THRESHOLD = 40.0   # V4 фильтр мусора <40%, пропускает все ракеты 70%-97% в Stage-2 аудит
+ROCKET_XGB_FINAL_THRESHOLD = 40.0    # Финальный порог V4 после ончейн-аудита
+ROCKET_XGB_THRESHOLD = 40.0
 ROCKET_XGB_UNLOCKED_CUSTOM_MIN = 50.0  # Для высокооборотных незалоченных DEX-раннеров
 JEV_MAX_AGE_MIN = 240.0              # Пробои и консолидации до 240м (4ч): позволяет ловить мощные вторые волны и раннеры
 

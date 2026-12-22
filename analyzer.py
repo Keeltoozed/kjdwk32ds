@@ -2107,11 +2107,11 @@ class Analyzer:
                 )
             # Бокс взрывной кривой Pump.fun (пропускает ADPAID +105%, WANTED +55%, GTA6 +115%, RAUL +38%, SHERRICK +42.7%, но режет еле ползущие кривые вроде amogus +18.6% -> -65.6%):
             # От пустых/слитых кёрвов ($PICKLES, GTAMICHI, bob) защищает ончейн-аудит резервов (real_sol >= 2.2 SOL) и fail-closed FCR на тонких кривых.
-            if _b5_pre < 15 or (_s5_pre > 0 and _b5_pre < int(_s5_pre * 1.30)) or (_b5_pre - _s5_pre) < 5:
+            if _b5_pre < 10 or (_s5_pre > 0 and _b5_pre < int(_s5_pre * 1.25)) or (_b5_pre - _s5_pre) < 4:
                 return self._deny(
                     mint,
                     f"early-curve-weak-buyers fdv=${_fdv_curve_pre:.0f} {_b5_pre}b/{_s5_pre}s",
-                    f"🚫 [CURVE-WEAK-BUYERS] {symbol} ({mint[:8]}): на кривой слабый приток покупателей {_b5_pre}b/{_s5_pre}s (нужно >=15b, net >=+5, b/s >=1.30x).",
+                    f"🚫 [CURVE-WEAK-BUYERS] {symbol} ({mint[:8]}): на кривой слабый приток покупателей {_b5_pre}b/{_s5_pre}s (нужно >=10b, net >=+4, b/s >=1.25x).",
                 )
             _min_c_vol_a = 500.0 if (_age_min_pre <= 2.5 and _b5_pre >= max(15, int(_s5_pre * 2.00))) else 1000.0
             if _vm5_pre < _min_c_vol_a:
@@ -2128,14 +2128,14 @@ class Analyzer:
                 )
             _max_c_m5_a = float(getattr(config, "MAX_ENTRY_M5_PCT", 450.0))
             _max_c_m1_a = float(getattr(config, "MAX_ENTRY_M1_PCT", 85.0))
-            if _m5 < 15.0 or _m5 > _max_c_m5_a or _m1 > _max_c_m1_a:
+            if _m5 < 5.0 or _m5 > _max_c_m5_a or _m1 > _max_c_m1_a:
                 return self._deny(
                     mint,
                     f"curve-m5-out-of-box m5={_m5:+.0f}% m1={_m1:+.0f}%",
-                    f"🚫 [CURVE-MOMENTUM-BOX] {symbol} ({mint[:8]}): импульс кривой m5 {_m5:+.1f}% (нужно +20%..+{_max_c_m5_a:.0f}%), m1 {_m1:+.1f}% (<=+22%) — вне диапазона старта ракеты.",
+                    f"🚫 [CURVE-MOMENTUM-BOX] {symbol} ({mint[:8]}): импульс кривой m5 {_m5:+.1f}% (нужно +5%..+{_max_c_m5_a:.0f}%), m1 {_m1:+.1f}% (<=+{_max_c_m1_a:.0f}%) — вне диапазона старта ракеты.",
                 )
             _is_curve_wakeup = (
-                _age_min_pre <= 45.0 and _m5 >= 20.0 and _vm5_pre >= 2000.0 and _b5_pre >= 15 and _b5_pre >= int(_s5_pre * 1.20)
+                _age_min_pre <= 45.0 and _m5 >= 7.0 and _vm5_pre >= 1500.0 and _b5_pre >= 12 and _b5_pre >= int(_s5_pre * 1.20)
             )
             if _age_min_pre > 6.0 and not _is_curve_wakeup:
                 return self._deny(
@@ -2624,12 +2624,12 @@ class Analyzer:
             # 🎯 Sweet-Spot Hard Gate (отсекает тонкие/старые/мёртвые пулы; не применяется к Rug-Hunter кандидатам)
             if getattr(config, "SWEETSPOT_GATE_ENABLED", False) and not _is_rh_stage1_cand:
                 _v2l_ss = _vm5_pre / max(liq_val, 1.0)
-                _ss_min_liq = float(getattr(config, "CURVE_MIN_LIQ_USD", 2500.0)) if is_pump_curve else float(getattr(config, "SWEETSPOT_MIN_LIQ_USD", 5000.0))
+                _ss_min_liq = float(getattr(config, "CURVE_MIN_LIQ_USD", 2200.0)) if is_pump_curve else float(getattr(config, "SWEETSPOT_MIN_LIQ_USD", 4000.0))
                 _ss_max_liq = float(getattr(config, "SWEETSPOT_MAX_LIQ_USD", 35000.0))
-                _ss_min_vol5 = float(getattr(config, "SWEETSPOT_MIN_VOL5_USD", 8000.0))
-                _ss_min_buys5 = int(getattr(config, "SWEETSPOT_MIN_BUYS5", 80))
-                _ss_min_v2l = float(getattr(config, "SWEETSPOT_MIN_VOL_TO_LIQ", 0.50))
-                _ss_max_age = float(getattr(config, "SWEETSPOT_MAX_AGE_MIN", 6.0))
+                _ss_min_vol5 = min(float(getattr(config, "SWEETSPOT_MIN_VOL5_USD", 1000.0)), 600.0) if is_pump_curve else float(getattr(config, "SWEETSPOT_MIN_VOL5_USD", 1000.0))
+                _ss_min_buys5 = min(int(getattr(config, "SWEETSPOT_MIN_BUYS5", 25)), 10) if is_pump_curve else int(getattr(config, "SWEETSPOT_MIN_BUYS5", 25))
+                _ss_min_v2l = float(getattr(config, "SWEETSPOT_MIN_VOL_TO_LIQ", 0.10))
+                _ss_max_age = max(float(getattr(config, "SWEETSPOT_MAX_AGE_MIN", 20.0)), 25.0) if is_pump_curve else float(getattr(config, "SWEETSPOT_MAX_AGE_MIN", 20.0))
                 _ss_reason = None
                 _ss_msg = None
                 if liq_val < _ss_min_liq or liq_val > _ss_max_liq:

@@ -597,17 +597,17 @@ class GrokJevEngine:
             _max_c_g = min(float(getattr(_c, "MAX_PUMP_CURVE_MCAP_USD", 25000.0)), float(getattr(_c, "MAX_PUMP_CURVE_MCAP_SOL", 340.0)) * _sol_cg)
             if fdv_mc > 0 and (fdv_mc < _min_c_g or fdv_mc > _max_c_g):
                 return False, f"pump-curve-fdv-out-of-sweet-spot ${fdv_mc:,.0f} not in [${_min_c_g/1000:.1f}k, ${_max_c_g/1000:.1f}k]"
-            if b5 < 15 or (s5 > 0 and b5 < int(s5 * 1.30)) or (b5 - s5) < 5:
-                return False, f"early-curve-weak-buyers fdv=${fdv_mc:.0f} {b5}b/{s5}s (need >=15b, net >=+5, b/s >=1.30x)"
+            if b5 < 10 or (s5 > 0 and b5 < int(s5 * 1.25)) or (b5 - s5) < 4:
+                return False, f"early-curve-weak-buyers fdv=${fdv_mc:.0f} {b5}b/{s5}s (need >=10b, net >=+4, b/s >=1.25x)"
             _min_c_vol_g = 500.0 if (age_min <= 2.5 and b5 >= max(15, int(s5 * 2.00))) else 1000.0
             if vol_m5 < _min_c_vol_g or vol_m5 > 250000.0:
                 return False, f"pump-curve-vol5-out-of-sweet-spot ${vol_m5:,.0f} not in [${_min_c_vol_g/1000:.2f}k, $250.0k]"
             _max_c_m5_g = float(getattr(_c, "MAX_ENTRY_M5_PCT", 450.0))
             _max_c_m1_g = float(getattr(_c, "MAX_ENTRY_M1_PCT", 85.0))
-            if m5 < 15.0 or m5 > _max_c_m5_g or m1 > _max_c_m1_g:
-                return False, f"pump-curve-momentum-out-of-box m5={m5:+.1f}% m1={m1:+.1f}% (need +15%..+{_max_c_m5_g:.0f}%, m1<=+{_max_c_m1_g:.0f}%)"
+            if m5 < 5.0 or m5 > _max_c_m5_g or m1 > _max_c_m1_g:
+                return False, f"pump-curve-momentum-out-of-box m5={m5:+.1f}% m1={m1:+.1f}% (need +5%..+{_max_c_m5_g:.0f}%, m1<=+{_max_c_m1_g:.0f}%)"
             _is_curve_wakeup_g = (
-                age_min <= 45.0 and m5 >= 20.0 and vol_m5 >= 2000.0 and b5 >= 15 and b5 >= int(s5 * 1.20)
+                age_min <= 45.0 and m5 >= 7.0 and vol_m5 >= 1500.0 and b5 >= 12 and b5 >= int(s5 * 1.20)
             )
             if age_min > 6.0 and not _is_curve_wakeup_g:
                 return False, f"pump-curve-stalled-age {age_min:.1f}m > 6.0m"
