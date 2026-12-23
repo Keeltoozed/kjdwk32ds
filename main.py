@@ -2424,20 +2424,40 @@ async def scanner_loop(analyzer, tracker):
                                         print(f"⚠️ [SCANNER PRE-FLIGHT FCR] {actual_symbol} ({mint[:8]}): error {type(_r_fcr).__name__} — вход разрешён (fail-open).")
                                     elif isinstance(_r_fcr, dict):
                                         from first_candle_rug_guard import compact_summary, check_pro_fcr_gate
+                                        def _log_pf_fcr_rej(_rsn: str):
+                                            try:
+                                                from shadow_tracker import shadow_tracker as _st_pf
+                                                _st_pf.log_rejection(
+                                                    mint=mint,
+                                                    reason=str(_rsn)[:240],
+                                                    symbol=actual_symbol,
+                                                    chain="solana",
+                                                    score=_final_sc_conf,
+                                                    rkt_score=_final_sc_conf,
+                                                    price=entry_price,
+                                                    liquidity=liq_usd,
+                                                    m5_pct=float(_pc.get("m5", 0) or 0),
+                                                    source="PREFLIGHT_FCR",
+                                                )
+                                            except Exception:
+                                                pass
                                         _fcr_compact = compact_summary(_r_fcr)
                                         if _r_fcr.get("verdict") == "BLOCK":
                                             print(f"🚫 [SCANNER PRE-FLIGHT FCR] {actual_symbol} ({mint[:8]}): {_r_fcr.get('report', '')} — вход заблокирован первоочередно по мгновенному рагу!")
+                                            _log_pf_fcr_rej(f"preflight-fcr-block score={_r_fcr.get('score', 0)}")
                                             processed_mints[mint] = time.time() + 300.0
                                             continue
                                         _pro_fcr_ok, _pro_fcr_why = check_pro_fcr_gate(_fcr_compact, age_min=_age_sc_pre, is_rug_hunter=_is_rh_sc_pf)
                                         if not _pro_fcr_ok:
                                             print(f"🚫 [SCANNER PRO-FCR-GATE] {actual_symbol} ({mint[:8]}): {_pro_fcr_why} — отсеян бандл/китовый слив!")
+                                            _log_pf_fcr_rej(f"preflight-pro-fcr {_pro_fcr_why}")
                                             processed_mints[mint] = time.time() + 300.0
                                             continue
                                         _fcr_score_sc = float((_fcr_compact or {}).get("fcr_score", 0.0) or _r_fcr.get("score", 0.0) or 0.0)
                                         _fcr_rsn_sc = str((_fcr_compact or {}).get("fcr_reasons", "") or "").lower()
                                         if _is_curve_live and "дистрибуция" in _fcr_rsn_sc:
                                             print(f"🚫 [SCANNER FCR-CURVE-DIST] {actual_symbol} ({mint[:8]}): дистрибуция на сырой кривой (кейсы AFTERGTA6/PPV) — отмена входа!")
+                                            _log_pf_fcr_rej("preflight-fcr-curve-dist")
                                             processed_mints[mint] = time.time() + 300.0
                                             continue
                                         if _r_fcr.get("verdict") == "WARN":
@@ -2446,10 +2466,12 @@ async def scanner_loop(analyzer, tracker):
                                             _fcr_h1 = float((pair_data.get("priceChange") or {}).get("h1", 0) or 0)
                                             if _fcr_score_sc >= 0.55:
                                                 print(f"🚫 [SCANNER FCR-HIGH-SCORE] {actual_symbol} ({mint[:8]}): FCR score {_fcr_score_sc:.2f} >= 0.55 (кейс BNC 0.721) — отмена входа!")
+                                                _log_pf_fcr_rej(f"preflight-fcr-high-score {_fcr_score_sc:.2f}")
                                                 processed_mints[mint] = time.time() + 300.0
                                                 continue
                                             if _fcr_h1 < -15.0:
                                                 print(f"🚫 [SCANNER FCR-RED-H1] {actual_symbol} ({mint[:8]}): FCR WARN на падающем часовом тренде h1 {_fcr_h1:+.1f}% (кейсы DACI/CASHPARROT) — отмена входа!")
+                                                _log_pf_fcr_rej(f"preflight-fcr-red-h1 {_fcr_h1:+.1f}%")
                                                 processed_mints[mint] = time.time() + 300.0
                                                 continue
                                             _is_dist_fcr_sc = config.is_distributed_safe_runner(
@@ -2457,10 +2479,12 @@ async def scanner_loop(analyzer, tracker):
                                             )
                                             if _fcr_w_n >= 5 and not _is_dist_fcr_sc and not _is_rh_sc_pf:
                                                 print(f"🚫 [SCANNER FCR-FARM-BLOCK] {actual_symbol} ({mint[:8]}): ферма из {_fcr_w_n} кошельков одного источника (кейс GTA6 -14%) — отмена входа!")
+                                                _log_pf_fcr_rej(f"preflight-fcr-farm {_fcr_w_n}w")
                                                 processed_mints[mint] = time.time() + 300.0
                                                 continue
                                             if _fcr_w_n >= 3 and _fcr_m5 > 120.0 and not _is_dist_fcr_sc and not _is_rh_sc_pf:
                                                 print(f"🚫 [SCANNER FCR-INSIDER-BLOCK] {actual_symbol} ({mint[:8]}): инсайдерская сеть {_fcr_w_n} кошельков на свече m5 {_fcr_m5:+.1f}% — отмена входа (кейс CHUD -50%)!")
+                                                _log_pf_fcr_rej(f"preflight-fcr-insider {_fcr_w_n}w m5={_fcr_m5:+.1f}%")
                                                 processed_mints[mint] = time.time() + 300.0
                                                 continue
                                             print(f"⚠️ [SCANNER PRE-FLIGHT FCR] {actual_symbol} ({mint[:8]}): {_r_fcr.get('report', '')}")

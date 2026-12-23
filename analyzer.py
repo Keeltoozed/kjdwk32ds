@@ -1925,7 +1925,8 @@ class Analyzer:
                 _lq_mc = float((pair_data.get("liquidity", {}) or {}).get("usd", 0) or 0)
                 _info_m = (pair_data or {}).get("info") or {}
                 _links_m = len(_info_m.get("socials") or []) + len(_info_m.get("websites") or [])
-                _v_to_l_m = (_v5_mc / max(_lq_mc, 1.0)) if _lq_mc > 0 else 0.0
+                _eff_lq_mc = _lq_mc if _lq_mc > 0 else (0.40 * float(pair_data.get("fdv", 0) or pair_data.get("marketCap", 0) or 0))
+                _v_to_l_m = (_v5_mc / max(_eff_lq_mc, 1.0)) if _eff_lq_mc > 0 else 0.0
                 _avg_tx_m = (_v5_mc / max(1, _b5_mc + _s5_mc)) if (_b5_mc + _s5_mc) > 0 else 0.0
                 # Живые вирусные мемы (PEPE69 $172k vol, DUGE, TRUMP, PNUT): пускаем при подтверждённом торговом потоке
                 # Для анонимных токенов (0 ссылок) требуем реальный зрелый поток ($25k+ vol5), чтобы отсекать одноразовые фейки дева (кейс ELON -100%)
@@ -2275,7 +2276,8 @@ class Analyzer:
                 f"🚫 [LOW-TXNS] {symbol} ({mint[:8]}): 5м сделок {_tot_tx5_pre} < {_min_tx_pre_a} — нет спроса.",
             )
         if _age_min_pre >= 20.0:
-            _v2l_mat = (_vm5_pre / max(_raw_liq_chk, 1.0)) if _raw_liq_chk > 0 else 0.0
+            _eff_liq_mat = _raw_liq_chk if _raw_liq_chk > 0 else (0.40 * _fdv_chk_pre if _fdv_chk_pre > 0 else 0.0)
+            _v2l_mat = (_vm5_pre / max(_eff_liq_mat, 1.0)) if _eff_liq_mat > 0 else 0.0
             _is_mature_breakout = (
                 (_m5 >= 2.0 and _vm5_pre >= 10000.0 and _b5_pre >= int(_s5_pre * 1.30) and _tot_tx5_pre >= 25)
                 or (_m5 >= 5.0 and _vm5_pre >= 5000.0 and _b5_pre >= max(30, int(_s5_pre * 1.20)))

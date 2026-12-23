@@ -2003,15 +2003,15 @@ def check_pro_fcr_gate(
     imp = float(fcr_compact.get("fcr_sell_impact", 0.0) or 0.0)
     rsn = str(fcr_compact.get("fcr_reasons", "") or "").lower()
 
-    max_cl = float(_cfg("FCR_PRO_MAX_CLUSTER_PCT", 2.0))
-    max_hhi = float(_cfg("FCR_PRO_MAX_HHI", 23.0))
-    max_imp = float(_cfg("FCR_PRO_MAX_SELL_IMPACT", 0.22))
+    max_cl = float(_cfg("FCR_PRO_MAX_CLUSTER_PCT", 6.5))
+    max_hhi = float(_cfg("FCR_PRO_MAX_HHI", 110.0))
+    max_imp = float(_cfg("FCR_PRO_MAX_SELL_IMPACT", 0.72))
 
     if cl_pct >= max_cl:
         return False, f"pro-fcr-sybil-cluster ({cl_pct:.1f}% >= {max_cl:.1f}% эмиссии в кластере)"
     if hhi >= max_hhi:
         return False, f"pro-fcr-whale-hhi (HHI {hhi:.1f} >= {max_hhi:.1f} — критическая концентрация топ-кошельков)"
-    if imp >= 0.28 or ((age_min <= 30.0 or is_rug_hunter) and imp >= max_imp):
+    if imp >= max(0.78, max_imp) or ((age_min <= 30.0 or is_rug_hunter) and imp >= max_imp):
         return False, f"pro-fcr-sell-impact (слив топ-3 уронит пул на -{imp*100:.0f}% >= -{max_imp*100:.0f}%)"
     if "дистрибуция" in rsn or "один кошелёк держит" in rsn:
         return False, f"pro-fcr-distribution ({rsn[:80]})"
